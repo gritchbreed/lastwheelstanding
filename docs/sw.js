@@ -1,6 +1,6 @@
 // standalone.mjs replaces the version with a hash of the published files.
 const prefix = "last-wheel-standing-";
-const cacheName = prefix + "8dd6b4c4d8e3";
+const cacheName = prefix + "776694b8c2fd";
 const files = [
   "./",
   "manifest.webmanifest",

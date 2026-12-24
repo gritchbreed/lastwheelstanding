@@ -272,7 +272,7 @@ for (const speed of [5, 32]) {
   r.v = speed;
   r.distancePoints = 200;
   r.step(1 / 120, 0, false);
-  assert.equal(r.result.total, 13500);
+  assert.equal(r.result.total, 12600);
   const score = r.result;
   for (let i = 0; i < 500; i++) r.coast(1 / 120);
   assert.ok(r.stopped && r.s > length);
@@ -364,8 +364,8 @@ function complete(wheels) {
 const wreck = dnf(0.95, 70),
   finisher = complete(4),
   survivor = complete(1);
-assert.equal(wreck.result.total, 18993);
-assert.equal(finisher.result.total, 15470);
+assert.equal(wreck.result.total, 17993);
+assert.equal(finisher.result.total, 15070);
 assert.equal(verdict(wreck, finisher), "YOU WIN");
 assert.equal(verdict(dnf(0.5, 40), finisher), "CPU WINS");
 assert.equal(verdict(dnf(0.5, 40), dnf(0.6, 65)), "YOU WIN");
@@ -373,5 +373,5 @@ assert.equal(survivor.result.wheelPoints, 900);
 assert.equal(survivor.result.lastWheelPoints, 2000);
 assert.equal(survivor.result.finishPoints, 1500);
 assert.equal(survivor.result.destructionPoints, 0);
-assert.equal(survivor.result.total, 19570);
+assert.equal(survivor.result.total, 18570);
 console.log("DNF scoring and last-wheel finish passed");

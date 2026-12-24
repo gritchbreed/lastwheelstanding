@@ -250,7 +250,8 @@ export function dynamics(p: Spec) {
     grip,
     yaw,
     brake,
-    drag: (0.00265 * massRatio * p.width) / standard.width,
+    // Independent of mass, otherwise heavy karts are simply faster downhill.
+    drag: (0.00265 * p.width) / standard.width,
     spring: (p.spring / 100) * massRatio,
     damping: (p.damping / 100) * massRatio,
     edge: 6.65 + (standard.width - p.width) / 2,
@@ -265,7 +266,7 @@ export class Race {
   debrisPoints = 0;
   rolls = 0;
   get damagePoints() {
-    return Math.round((100 - this.body) * 20);
+    return Math.round((100 - this.body) * 10);
   }
   get wheelPoints() {
     return (4 - this.wheelCount) * 300;
@@ -930,7 +931,7 @@ export class Race {
 
 // CPU uses the same inputs and fixed timestep as a human.
 export const levels = {
-  Easy: { limit: 20, lead: 17, gain: 0.39, look: 38, health: 100 },
+  Easy: { limit: 22, lead: 17, gain: 0.39, look: 38, health: 100 },
   Normal: { limit: 24, lead: 15, gain: 0.49, look: 52, health: 64 },
   Hard: { limit: 31, lead: 6, gain: 0.55, look: 60, health: 46 },
 };
