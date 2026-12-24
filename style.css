@@ -1539,15 +1539,6 @@ body.end #menu {
   :root {
     --pad: clamp(68px, 20vw, 96px);
   }
-  #rotate {
-    display: block;
-    font: italic 700 12px Arial;
-    color: var(--paper);
-    background: #112534cc;
-    padding: 7px;
-    margin-top: 17px;
-  }
-  body.end #rotate,
   body:not(.play) #menu > small {
     display: none;
   }
@@ -1673,5 +1664,179 @@ body.end #menu {
   }
   body.end #menu #garage {
     margin-top: 0;
+  }
+}
+
+/* Impact light at the edges only. The road ahead stays readable. */
+#flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    transparent 38%,
+    #ffe9a8b0 78%,
+    #fff
+  );
+}
+#flash.on {
+  animation: flash 0.26s ease-out both;
+}
+@keyframes flash {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 0;
+  }
+}
+#impact {
+  scale: var(--power, 1);
+  transform-origin: left bottom;
+  margin-bottom: 16px;
+}
+/* Wheel loss and rolls use the empty sky above the road. */
+#impact.major {
+  left: 50%;
+  right: auto;
+  top: 15%;
+  bottom: auto;
+  translate: -50% 0;
+  transform-origin: center;
+  max-width: none;
+  white-space: nowrap;
+  font-size: clamp(22px, 3.7vw, 58px);
+  animation-duration: 1.05s;
+}
+@media (prefers-reduced-motion: reduce) {
+  #flash.on {
+    animation: none;
+  }
+}
+
+/* Touch steering methods and sound */
+#steering {
+  display: none;
+}
+#steerNote:not(:empty) {
+  margin-top: 8px;
+  font: bold 12px Arial;
+  color: var(--gold);
+}
+.modeRow {
+  flex-wrap: wrap;
+}
+#steering button,
+#menu .sound {
+  background: #123843;
+  color: white;
+  font: bold italic 14px Arial;
+  padding: 8px 12px;
+}
+#menu .sound {
+  margin-left: 8px;
+  vertical-align: middle;
+  transform: skew(-8deg);
+  box-shadow: 2px 3px var(--ink);
+}
+#steering button[aria-pressed="true"] {
+  background: #70deff;
+  color: var(--ink);
+}
+#slide,
+#rotate {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 800px) {
+  #steering {
+    display: flex;
+    gap: 2px;
+    transform: skew(-8deg);
+    background: #142635;
+    box-shadow: 2px 3px var(--ink);
+  }
+  #steering button,
+  #menu .sound {
+    padding: 6px 12px;
+  }
+  body:not([data-steer="buttons"]) #touch button:not(:last-child) {
+    display: none;
+  }
+  body:not([data-steer="buttons"]) #slide {
+    display: block;
+    position: relative;
+    width: calc(var(--pad) * 2.3);
+    height: var(--pad);
+    background: linear-gradient(#ffeec1, #ffeec1) center/2px 60% no-repeat
+      #0b373aed;
+    border: 2px solid #ffeec1;
+    border-radius: 20px;
+    box-shadow: 0 4px #17232b;
+    pointer-events: auto;
+  }
+  #slide i {
+    position: absolute;
+    left: calc(50% + var(--steer, 0) * 32%);
+    top: 50%;
+    width: 34%;
+    height: 72%;
+    translate: -50% -50%;
+    border-radius: 14px;
+    background: var(--gold);
+    box-shadow: inset 0 -5px #0003;
+    pointer-events: none;
+  }
+  /* Tilt only shows the current steering angle. */
+  body[data-steer="tilt"] #slide {
+    height: 26px;
+    border-radius: 13px;
+    pointer-events: none;
+  }
+}
+@media (max-width: 380px), (max-height: 400px) {
+  #steering button,
+  #menu .sound {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+}
+@media (pointer: coarse) and (min-width: 510px) and (max-height: 450px),
+  (min-width: 510px) and (max-width: 800px) and (max-height: 450px) {
+  body.end .modeRow {
+    flex-wrap: nowrap;
+  }
+  body.end #menu .sound,
+  body.end #steerNote {
+    display: none;
+  }
+  body.end #menu #steering button {
+    padding: 6px;
+    font-size: 12px;
+    min-height: 37px;
+  }
+}
+/* iOS cannot lock a web page to landscape, so cover it while upright. */
+@media (pointer: coarse) and (orientation: portrait) {
+  #rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    padding: 24px;
+    background: var(--teal);
+    color: var(--paper);
+    font: italic 900 20px Arial;
+    text-align: center;
+  }
+  #rotate b {
+    font-size: 64px;
+    color: var(--gold);
+  }
+  dialog[open] {
+    display: none;
   }
 }

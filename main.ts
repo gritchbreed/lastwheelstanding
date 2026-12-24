@@ -1,5 +1,18 @@
 import { workshop } from "./workshop";
-import { burst, resetFx, updateFx } from "./effects";
+import { burst, resetFx, rush, severity, updateFx } from "./effects";
+import {
+  boxSound,
+  crashSound,
+  isMuted,
+  pauseSound,
+  resumeSound,
+  setMuted,
+  startSound,
+  updateSound,
+  wheelSound,
+} from "./audio";
+import { setupSteering } from "./steering";
+import "./pwa";
 import { loadSpec, setup } from "./garage";
 import { boxPhysics } from "./boxes";
 import * as T from "three";
@@ -22,7 +35,12 @@ import {
   ground,
   ramps,
   rampSide,
-  walls,
+  rampsOn,
+  fork,
+  offset,
+  type Route,
+  isWall,
+  obstacles,
 } from "./race";
 import {
   scene,
@@ -42,6 +60,8 @@ import {
 } from "./scene";
 const $ = (q: string) => document.querySelector<HTMLElement>(q)!;
 const touchDevice = matchMedia("(pointer: coarse)");
+// Phones play in landscape only. The page shows a prompt while upright.
+const upright = matchMedia("(pointer: coarse) and (orientation: portrait)");
 const renderer = new T.WebGLRenderer({ antialias: !touchDevice.matches });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
@@ -103,34 +123,8 @@ const format = (t: number) =>
 const worldReady = R.init().then(() => new R.World({ x: 0, y: -13, z: 0 }));
 let world: R.World;
 let cardboard: ReturnType<typeof boxPhysics>;
-const bits: { mesh: T.Mesh | T.Group; body: R.RigidBody; life: number }[] = [];
-function debris(count: number) {
-  for (let i = 0; i < count; i++) {
-    const p = cart.position;
-    const body = world.createRigidBody(
-      R.RigidBodyDesc.dynamic()
-        .setTranslation(p.x, p.y + 0.4, p.z)
-        .setLinvel(
-          Math.random() * 12 - 6,
-          3 + Math.random() * 6,
-          -race.v * 0.65,
-        )
-        .setAngvel({ x: 5, y: 3, z: 7 }),
-    );
-    world.createCollider(R.ColliderDesc.cuboid(0.2, 0.08, 0.15), body);
-    const mesh = part(
-      scene,
-      [0xe72e24, 0x212333, 0xffba12][i % 3],
-      0,
-      0,
-      0,
-      0.42,
-      0.16,
-      0.31,
-    );
-    bits.push({ mesh, body, life: 1.5 });
-  }
-}
+// Wheels which have come off. They still score and cause damage.
+const bits: { mesh: T.Group; body: R.RigidBody; life: number }[] = [];
 function clean(dt: number) {
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i];
@@ -139,7 +133,6 @@ function clean(dt: number) {
       cardboard.forget(b.body.collider(0));
       world.removeRigidBody(b.body);
       scene.remove(b.mesh);
-      if (b.mesh instanceof T.Mesh) (b.mesh.material as T.Material).dispose();
       bits.splice(i, 1);
     } else {
       b.mesh.position.copy(b.body.translation());
@@ -161,7 +154,7 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
       .setTranslation(p.x, p.y, p.z)
       .setRotation(q)
       .setLinvel(
-        heading(race.s) * race.v * 0.72 + side * 2.8,
+        heading(race.s, race.route) * race.v * 0.72 + side * 2.8,
         4.2 - grade(race.s) * race.v * 0.72,
         -race.v * 0.72,
       )
@@ -178,7 +171,12 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
   body.enableCcd(true);
   cardboard.registerTire(tire, race);
   bits.push({ mesh, body, life: 12 });
-  if (race === cpu) return;
+  if (race === cpu) {
+    if (view.cart.visible)
+      burst(race, false, "", 0.6, false, view.cart.position);
+    return;
+  }
+  wheelSound();
   burst(
     race,
     false,
@@ -187,6 +185,8 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
       : race.wheelCount === 3
         ? "FRAME BREAK!"
         : "WHEEL LOST!",
+    1,
+    true,
   );
 }
 function grid() {
@@ -203,7 +203,11 @@ function grid() {
 }
 grid();
 function start() {
-  if (!world) return;
+  // Rotating back to landscape shows the menu again.
+  if (!world || upright.matches) return;
+  startSound();
+  steering.begin();
+  viewAim = viewTrail = viewRoute = 0;
   clean(Infinity);
   resetFx();
   acc = 0;
@@ -218,26 +222,46 @@ function start() {
     msg = text;
     until = race.time + 1.35;
     if (text === "POOF!") {
-      burst(race, true, "POOF!");
+      burst(race, true, "POOF!", 0.7);
+      boxSound(0.7);
       return;
     }
-    debris(count * 2);
+    const power = severity(race);
     if (
       text === "BOX BLAST!" ||
       text === "WALL SMASH!" ||
       text === "BOX RETURN!"
-    )
-      burst(race, true, text);
-    else if (count >= 2 && race.time - race.lastWheelAt > 0.45)
+    ) {
+      const force =
+        (text === "WALL SMASH!" ? 1 : 0.6) * Math.min(1, race.v / 30);
+      burst(race, true, text, force);
+      boxSound(force);
+      return;
+    }
+    // Losing a wheel in the same impact already has its own effect.
+    if (race.time - race.lastWheelAt <= 0.45) return;
+    const jump = text.startsWith("JUMP");
+    if (count >= 2 || power > 0) {
+      const flip = /ROLL|FLIP/.test(text);
+      const force = Math.max(
+        power,
+        flip ? 0.75 : text.startsWith("BRAKES") ? 0.4 : 0.1,
+      );
       burst(
         race,
         false,
         text.startsWith("BRAKES")
           ? "SNAP!"
-          : text.startsWith("JUMP")
-            ? "HARD LANDING!"
+          : jump
+            ? count
+              ? "HARD LANDING!"
+              : ""
             : text,
+        force,
+        flip,
       );
+      crashSound(force);
+    } else if (jump) crashSound(0);
   };
   $("#menu").hidden = true;
   document.body.className = "play";
@@ -322,16 +346,26 @@ const garage = setup(spec, bench.configure, (p) => {
     grid();
   }
 });
-garage.addEventListener("close", () => fitCart(spec));
+garage.addEventListener("close", () => {
+  fitCart(spec);
+  // Closing returns focus here. Release it so Enter starts the race.
+  $("#garage").blur();
+});
 window.onkeydown = (e) => {
   if (paused.open) return;
+  // A focused menu button handles its own Enter and Space.
   if (
     garage.open ||
-    ((e.target === mode ||
-      (e.target instanceof Node && choices.contains(e.target))) &&
+    (!playing &&
+      e.target instanceof HTMLButtonElement &&
+      e.target.id !== "start" &&
       ["Enter", "Space"].includes(e.code))
   )
     return;
+  if (e.code === "KeyM" && !e.repeat) {
+    toggleSound();
+    return;
+  }
   if (
     [
       "ArrowLeft",
@@ -357,6 +391,27 @@ window.onkeyup = (e) => {
   keys.delete(e.code);
 };
 const paused = document.querySelector<HTMLDialogElement>("#paused")!;
+const steering = setupSteering(() => playing && !paused.open && !race.result);
+const soundButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("button.sound"),
+);
+function paintSound() {
+  for (const button of soundButtons) {
+    button.textContent = isMuted() ? "♪ OFF" : "♪ ON";
+    button.setAttribute("aria-label", "Sound");
+    button.setAttribute("aria-pressed", String(!isMuted()));
+  }
+}
+function toggleSound() {
+  setMuted(!isMuted());
+  paintSound();
+}
+for (const button of soundButtons)
+  button.onclick = () => {
+    toggleSound();
+    button.blur();
+  };
+paintSound();
 const controls = Array.from(
   document.querySelectorAll<HTMLButtonElement>("#touch button"),
 );
@@ -376,16 +431,19 @@ function paintInputs() {
 function clearInputs() {
   keys.clear();
   pointers.clear();
+  steering.reset();
   paintInputs();
 }
 function pauseRace() {
   clearInputs();
   if (!playing || race.result || paused.open) return;
   paused.showModal();
+  pauseSound();
 }
 function resume() {
   clearInputs();
   paused.close();
+  resumeSound();
   last = performance.now();
 }
 $("#pause").onclick = pauseRace;
@@ -402,8 +460,9 @@ window.onblur = clearInputs;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     clearInputs();
+    pauseSound();
     if (touchDevice.matches) pauseRace();
-  }
+  } else if (!paused.open) resumeSound();
 });
 matchMedia("(orientation: landscape)").addEventListener("change", () => {
   clearInputs();
@@ -436,6 +495,9 @@ controls.forEach((btn, index) => {
         paintInputs();
       };
 });
+let viewRoute: Route = 0,
+  viewAim = 0,
+  viewTrail = 0;
 const sparks = Array.from({ length: 22 }, () =>
   part(scene, 0xffb600, 0, 0, 0, 0.05, 0.05, 0.21),
 );
@@ -451,7 +513,10 @@ function draw(dt: number) {
     !!cpu &&
     !cpu.gameOver &&
     !cpu.stopped &&
-    (cpu.s - s > -1.5 || (Math.abs(cpu.x - x) > 2.1 && cpu.s - s > -3.8)) &&
+    (cpu.s - s > -1.5 ||
+      (Math.abs(cpu.x + offset(cpu.s, cpu.route) - x - offset(s, race.route)) >
+        2.1 &&
+        cpu.s - s > -3.8)) &&
     cpu.s - s < 180;
   rival.cart.visible = rival.shadow.visible = show;
   if (cpu && show) place(cpu, rival);
@@ -492,8 +557,23 @@ function draw(dt: number) {
     (camera.aspect < 0.8 ? 8 : 6.45) -
     0.73 * intro +
     (preview ? (camera.aspect < 0.8 ? 3.3 : 1.9) : 0);
+  // The road centre and direction jump when the kart enters or leaves a
+  // route. Carry the difference over and let it fade to keep the view smooth.
+  const aim = (route: Route) =>
+    center(s + 8, route) +
+    (preview ? 0 : (x + offset(s, race.route) - offset(s, route)) * 0.66);
+  const trail = (route: Route) => -heading(s, route) * back * 0.78;
+  if (race.route !== viewRoute) {
+    if (playing && time) {
+      viewAim += aim(viewRoute) - aim(race.route);
+      viewTrail += trail(viewRoute) - trail(race.route);
+    }
+    viewRoute = race.route;
+  }
+  viewAim *= Math.exp(-3.5 * dt);
+  viewTrail *= Math.exp(-3.5 * dt);
   camera.position.set(
-    px - dir * back * 0.78 - 2.35 * intro + (preview ? 2.15 : 0),
+    px + trail(race.route) + viewTrail - 2.35 * intro + (preview ? 2.15 : 0),
     py +
       3.85 +
       elevation(s - back) -
@@ -506,7 +586,7 @@ function draw(dt: number) {
     -s + back,
   );
   camera.lookAt(
-    center(s + 8) + (preview ? 0 : x * 0.66) + 3.55 * intro,
+    aim(race.route) + viewAim + 3.55 * intro,
     elevation(s + 8) + 8 * 0.22 + 0.24 - 2.43 * intro - speed * 0.15 + y * 0.32,
     -s - 8,
   );
@@ -577,7 +657,8 @@ function draw(dt: number) {
         "%";
   $("#body").classList.toggle("critical", body < 35);
   if (!body) $("#body").textContent = "WRECKED";
-  const fork = ramps.find((r) => r > s + 9 && r < s + 65);
+  const ramp = rampsOn(race.route).find((r) => r > s + 9 && r < s + 65);
+  const choosing = !race.route && s > fork.start - 90 && s < fork.split;
   const next = turns.findIndex((t) => t > s - 7);
   const distance = turns[next] - s;
   const limit = race.tuning.target;
@@ -605,20 +686,27 @@ function draw(dt: number) {
         ? msg
         : time < 1
           ? "GO!"
-          : fork
-            ? rampSide(fork) < 0
-              ? "◀ JUMP   /   BYPASS ▶"
-              : "◀ BYPASS   /   JUMP ▶"
-            : walls.some((t) => t > s && t < s + 48)
-              ? "SMASH THROUGH!"
-              : brake === 0
-                ? "BRAKES GONE"
-                : brake < 20
-                  ? "LOW BRAKES"
-                  : "";
-  if (playing && fork && body < 40 && !warning && time >= until)
+          : choosing
+            ? "◀ JUMP   /   SLALOM ▶"
+            : ramp
+              ? rampSide(ramp) < 0
+                ? "◀ JUMP   /   BYPASS ▶"
+                : "◀ BYPASS   /   JUMP ▶"
+              : obstacles.some(
+                    ([t, , route]) =>
+                      isWall(t) && route === race.route && t > s && t < s + 48,
+                  )
+                ? "SMASH THROUGH!"
+                : brake === 0
+                  ? "BRAKES GONE"
+                  : brake < 20
+                    ? "LOW BRAKES"
+                    : "";
+  if (playing && choosing && body < 40)
+    $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
+  if (playing && ramp && body < 40 && !warning && time >= until)
     $("#notice").textContent =
-      rampSide(fork) < 0 ? "LOW BODY! KEEP RIGHT ▶" : "◀ KEEP LEFT! LOW BODY";
+      rampSide(ramp) < 0 ? "LOW BODY! KEEP RIGHT ▶" : "◀ KEEP LEFT! LOW BODY";
   const cheering = playing && !race.result && time - race.cheerAt < 1.75;
   $("#crowd").textContent =
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
@@ -635,6 +723,8 @@ function draw(dt: number) {
     $("#notice").classList.remove("urgent");
   }
   document.body.classList.toggle("coasting", playing && !!race.result);
+  if (playing && dt && !race.gameOver && !race.stopped) rush(race, dt);
+  updateSound(race, playing, held("Space"));
   updateFx(dt);
   renderer.render(scene, camera);
 }
@@ -649,9 +739,10 @@ function loop(now: number) {
   }
   if (playing) {
     acc += dt;
-    const steer =
+    const digital =
       Number(held("ArrowRight") || keys.has("KeyD")) -
       Number(held("ArrowLeft") || keys.has("KeyA"));
+    const steer = digital || steering.value();
     const braking = held("Space");
     while (acc >= 1 / 120) {
       if (race.result) race.coast(1 / 120);
@@ -699,10 +790,10 @@ function place(race: Race, view: typeof playerView) {
   const { cart, chassis, wheels, shadow, panels, casing, scratches } = view;
   const { s, x, y, v, vx, roll, time, body, brake } = race;
 
-  const px = center(s) + x,
+  const px = center(s, race.route) + x,
     py = elevation(s),
     slope = grade(s),
-    dir = heading(s);
+    dir = heading(s, race.route);
 
   const gap = Math.max(0, Math.min(...race.wheels.map((w) => w.gap)));
   const onRamp = race.wheels.some((w) => w.ramp);
@@ -753,7 +844,7 @@ function place(race: Race, view: typeof playerView) {
   shadow.position.set(
     px,
     py +
-      ground(s, onRamp ? Math.sign(x) : 0) +
+      ground(s, onRamp ? Math.sign(x) : 0, race.route) +
       (onRamp || (s >= 570 && s <= 610) ? 0.077 : 0.058),
     -s,
   );

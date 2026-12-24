@@ -42,6 +42,11 @@ try {
   });
   await p.goto(pathToFileURL("LastWheelStanding.html").href);
   await p.click("#mode");
+  // Walls slow a wreck, so the standard frame can survive on its last wheel.
+  await p.click("#garage");
+  await p.locator("#spec-durability").press("Home");
+  await p.locator("#spec-mass").press("End");
+  await p.click("#apply");
   await p.click("#start");
 
   await p.waitForFunction(

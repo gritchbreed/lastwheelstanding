@@ -1,6 +1,12 @@
-export const length = 2020;
+// The fork adds 280 m in the middle of the course. Positions after it are
+// written as on the original 2020 m course and moved by later().
+const inserted = 280;
+const later = (s: number) => (s > 1010 ? s + inserted : s);
+export const length = later(2020);
 // Calibrated for the standard kart slowing to 58 km/h at each tight bend.
 const brakeWearMultiplier = 1.7;
+// A wrecked kart scrapes along walls and loses part of the usual speed.
+const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with
 // a cosine and integrate it so road height and acceleration stay continuous.
 const profile = [
@@ -28,28 +34,34 @@ const profile = [
   [903, 0.36],
   [950, 0.22],
   [1010, 0.22],
-  [1050, 0.1],
-  [1102, 0.82],
-  [1140, 0.82],
-  [1190, -0.14],
-  [1215, -0.14],
-  [1260, 0.22],
-  [1325, 0.22],
-  [1375, 0.48],
-  [1420, 0.05],
-  [1460, 0.74],
-  [1500, 0.74],
-  [1550, 0.22],
-  [1610, 0.22],
-  [1650, -0.12],
-  [1700, 0.25],
-  [1750, 0.62],
-  [1800, 0.22],
-  [1850, 0.22],
-  [1900, 0.04],
-  [1950, 0.78],
-  [1975, 0.78],
-  [2020, 0.18],
+  // Both routes of the fork share one gentle grade, so neither gains speed.
+  [1060, 0.12],
+  [1240, 0.12],
+  [1290, 0.22],
+  ...[
+    [1050, 0.1],
+    [1102, 0.82],
+    [1140, 0.82],
+    [1190, -0.14],
+    [1215, -0.14],
+    [1260, 0.22],
+    [1325, 0.22],
+    [1375, 0.48],
+    [1420, 0.05],
+    [1460, 0.74],
+    [1500, 0.74],
+    [1550, 0.22],
+    [1610, 0.22],
+    [1650, -0.12],
+    [1700, 0.25],
+    [1750, 0.62],
+    [1800, 0.22],
+    [1850, 0.22],
+    [1900, 0.04],
+    [1950, 0.78],
+    [1975, 0.78],
+    [2020, 0.18],
+  ].map(([s, g]) => [later(s), g]),
 ];
 const grades: number[] = [],
   heights = [0];
@@ -72,9 +84,44 @@ function sample(values: number[], s: number) {
 export const grade = (s: number) => (s < 0 ? 0.22 : sample(grades, s));
 export const elevation = (s: number) =>
   s < 0 ? -s * 0.22 : sample(heights, s);
-export const ramps = [170, 465, 779, 965, 1280, 1560, 1810];
-export const rampSide = (r: number) => (ramps.indexOf(r) % 2 === 0 ? -1 : 1);
-export const walls = [365, 840, 1150, 1480, 1940];
+export const ramps = [170, 465, 779, 965, 1280, 1560, 1810].map(later);
+// The road widens from start, divides at split, meets at join and is back to
+// its normal width at end. Route -1 has a jump. Route 1 has a slalom
+// and a cardboard wall, which costs about as much speed as the landing.
+export type Route = -1 | 0 | 1;
+export const fork = {
+  start: 1020,
+  end: 1260,
+  split: 0,
+  join: 0,
+  ramp: 1125,
+  wall: 1150,
+};
+const blend = 80;
+export function spread(s: number) {
+  const u = Math.min(s - fork.start, fork.end - s) / blend;
+  return u <= 0 ? 0 : 8 * (1 - Math.cos(Math.PI * Math.min(1, u)));
+}
+// Divide where the two half roads are wide enough to stand side by side.
+fork.split = fork.start + (blend / Math.PI) * Math.acos(1 - 6.8 / 8);
+fork.join = fork.start + fork.end - fork.split;
+// Lateral distance from the main centre line to the centre of a route.
+export function offset(s: number, route: Route) {
+  if (!route) return 0;
+  const t = (s - 1080) / 120;
+  const slalom =
+    route > 0 && t > 0 && t < 1
+      ? 3.2 * Math.sin(3 * Math.PI * t) * Math.sin(Math.PI * t) ** 2
+      : 0;
+  return route * spread(s) + slalom;
+}
+const rate = (f: (s: number) => number, s: number) => f(s + 0.5) - f(s - 0.5);
+export const rampsOn = (route: Route) =>
+  route < 0 ? [fork.ramp] : route ? [] : ramps;
+export const rampSide = (r: number) =>
+  r === fork.ramp || ramps.indexOf(r) % 2 === 0 ? -1 : 1;
+export const walls = [365, 840, 1150, 1480, 1940].map(later);
+export const isWall = (s: number) => s === fork.wall || walls.includes(s);
 const singles = [
   [115, -3],
   [253, 2],
@@ -97,19 +144,27 @@ const singles = [
   [1770, 3],
   [1860, -3],
   [1990, 3],
+].map(([s, x]) => [later(s), x, 0]);
+// One loose crate on each route.
+const routeSingles = [
+  [1178, 3, -1],
+  [1178, 3, 1],
 ];
 
 // A wall spans both shoulders. Only the lower row is struck directly.
+const wallRow = (s: number, route: Route) =>
+  Array.from({ length: 7 }, (_, i) => [s, (i - 3) * 2.03, route]);
 export const obstacles = [
   ...singles,
-  ...walls.flatMap((s) =>
-    Array.from({ length: 7 }, (_, i) => [s, (i - 3) * 2.03]),
-  ),
+  ...routeSingles,
+  ...walls.flatMap((s) => wallRow(s, 0)),
+  ...wallRow(fork.wall, 1),
 ];
-export const boxes = obstacles.flatMap(([s, x], index) =>
-  Array.from({ length: walls.includes(s) ? 2 : 1 }, (_, level) => ({
+export const boxes = obstacles.flatMap(([s, x, route], index) =>
+  Array.from({ length: isWall(s) ? 2 : 1 }, (_, level) => ({
     s,
     x,
+    route: route as Route,
     level,
     index,
   })),
@@ -117,9 +172,9 @@ export const boxes = obstacles.flatMap(([s, x], index) =>
 // Each bend reverses the road's heading gradually over a fixed distance.
 export const turns = [
   125, 274, 405, 551, 690, 889, 1040, 1200, 1370, 1530, 1690, 1875,
-];
+].map(later);
 export const limit = 58;
-export function center(s: number) {
+export function center(s: number, route: Route = 0) {
   let x = 0;
   for (const [i, t] of turns.entries()) {
     const d = s - t;
@@ -134,11 +189,12 @@ export function center(s: number) {
         2 * Math.max(0, d - 14));
   }
   const u = Math.max(0, Math.min(44, s - 22));
-  return x - 0.52 * ((u * u) / 88 + Math.max(0, s - 66));
+  return x - 0.52 * ((u * u) / 88 + Math.max(0, s - 66)) + offset(s, route);
 }
-export const heading = (s: number) => center(s + 0.5) - center(s - 0.5);
-export function ground(s: number, side = 0) {
-  for (const r of ramps)
+export const heading = (s: number, route: Route = 0) =>
+  center(s + 0.5, route) - center(s - 0.5, route);
+export function ground(s: number, side = 0, route: Route = 0) {
+  for (const r of rampsOn(route))
     if (side === rampSide(r) && s >= r - 9 && s <= r)
       return (s - r + 9) * 0.245;
   return s > 570 && s < 610
@@ -314,7 +370,9 @@ export class Race {
   }
 
   s = 0;
+  // Measured from the centre of the current route.
   x = 0;
+  route: Route = 0;
   v = 0;
   vx = 0;
   y = 0;
@@ -460,7 +518,7 @@ export class Race {
   private vertical(dt: number) {
     const p = this.spec;
     const slope = grade(this.s);
-    const dir = heading(this.s);
+    const dir = heading(this.s, this.route);
     const yaw =
       Math.atan2(dir + this.vx / Math.max(10, this.v), Math.hypot(1, slope)) +
       this.skid;
@@ -493,10 +551,17 @@ export class Race {
       const ahead = ((w.front ? 1 : -1) * p.wheelbase) / 2;
       const station = this.s + (ahead * cos - w.x * sin) / Math.hypot(1, slope);
       const lateral =
-        this.x + center(this.s) - center(station) + w.x * cos + ahead * sin;
-      const r = ramps.find((r) => station >= r - 9 && station <= r);
+        this.x +
+        center(this.s, this.route) -
+        center(station, this.route) +
+        w.x * cos +
+        ahead * sin;
+      const r = rampsOn(this.route).find(
+        (r) => station >= r - 9 && station <= r,
+      );
       const base = this.y + w.x * this.tilt + w.z * this.incline;
-      const rise = r === undefined ? 0 : ground(station, rampSide(r));
+      const rise =
+        r === undefined ? 0 : ground(station, rampSide(r), this.route);
       const overlap =
         r === undefined
           ? 0
@@ -702,8 +767,10 @@ export class Race {
       ),
     );
     // Karts exchange momentum in bump(). Only walls add scraping drag.
-    if (axis === "wall" && this.body > 0)
-      this.v *= 1 - Math.min(0.8, energy / 23500);
+    if (axis === "wall")
+      this.v *=
+        1 -
+        Math.min(0.8, energy / 23500) * (this.body > 0 ? 1 : wreckedWallDrag);
     if (this.cool <= 0 || severe) {
       this.collisions++;
       this.cool = 0.68;
@@ -713,6 +780,23 @@ export class Race {
         severe ? 5 : 2,
       );
     }
+  }
+  // Extra half width while the undivided road opens and closes.
+  private get widening() {
+    return this.route ? 0 : spread(this.s);
+  }
+  get offRoad() {
+    return Math.abs(this.x) > 5.6 + this.widening;
+  }
+  // Switch between road and route coordinates without moving the kart.
+  private follow() {
+    const divided = this.s >= fork.split && this.s < fork.join;
+    if (divided === (this.route !== 0)) return;
+    const next: Route = divided ? (this.x < 0 ? -1 : 1) : 0;
+    const shift = (s: number) => offset(s, next) - offset(s, this.route);
+    this.x -= shift(this.s);
+    this.vx -= rate(shift, this.s) * this.v;
+    this.route = next;
   }
   step(dt: number, steer: number, braking: boolean) {
     if (this.gameOver || this.s >= length) return;
@@ -733,7 +817,7 @@ export class Race {
     const gravity = (21.64 * slope) / Math.hypot(1, slope);
     const drive = Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
 
-    const shoulder = Math.abs(this.x) > 5.6;
+    const shoulder = this.offRoad;
     if (!(braking && down && this.brake > 0 && this.v === 0))
       this.v +=
         dt *
@@ -744,8 +828,8 @@ export class Race {
       this.brake = Math.max(
         0,
         this.brake -
-          dt *
-            brakeWearMultiplier *
+          // Stopping a heavier kart puts more energy into the brakes.
+          ((dt * brakeWearMultiplier) / this.tuning.massRatio) *
             Math.min(1, this.v / 2) *
             (1.8 + 0.0058 * this.v ** 2),
       );
@@ -758,7 +842,8 @@ export class Race {
       );
       if (!this.brake) this.event("BRAKES GONE! Use the shoulder", 4);
     }
-    const curve = heading(this.s + 0.5) - heading(this.s - 0.5);
+    const curve =
+      heading(this.s + 0.5, this.route) - heading(this.s - 0.5, this.route);
 
     this.peak = Math.max(this.peak, this.v);
     this.steering += (steer - this.steering) * (1 - Math.exp(-14 * dt));
@@ -767,7 +852,7 @@ export class Race {
       (1 - Math.exp(-10 * dt));
     this.suspension(dt, down);
     this.spin +=
-      (dt * this.v * Math.hypot(1, heading(this.s), slope)) /
+      (dt * this.v * Math.hypot(1, heading(this.s, this.route), slope)) /
       this.tuning.radius;
     // The road bends underneath the cart. Lateral tire force is finite even at full lock.
     const demand = curve * this.v ** 2;
@@ -794,6 +879,7 @@ export class Race {
     this.vx += dt * (lateralAcceleration - demand);
     this.x += this.vx * dt;
     this.s += this.v * dt;
+    this.follow();
     if (this.s >= length) {
       this.time -= (this.s - length) / Math.max(0.001, this.v);
       this.s = length;
@@ -802,14 +888,17 @@ export class Race {
     }
     this.vertical(dt);
     if (this.gameOver) return;
-    if (Math.abs(this.x) > this.tuning.edge) {
+    const edge = this.tuning.edge + this.widening;
+    if (Math.abs(this.x) > edge) {
       const dir = Math.sign(this.x);
-      this.x = dir * (this.tuning.edge - 0.01);
+      this.x = dir * (edge - 0.01);
+      // The wall itself moves sideways where the road widens or narrows.
+      const wall = this.route ? 0 : rate(spread, this.s) * this.v;
 
       // Project the velocity relative to the road onto the wall normal.
-      const incoming = Math.max(0, dir * this.vx);
-      const normalSpeed = incoming / Math.hypot(1, heading(this.s));
-      this.vx = -dir * incoming * restitution;
+      const incoming = Math.max(0, dir * this.vx - wall);
+      const normalSpeed = incoming / Math.hypot(1, heading(this.s, this.route));
+      this.vx = dir * (wall - incoming * restitution);
       this.collide(
         0.5 * this.spec.mass * normalSpeed ** 2 * (1 - restitution ** 2),
         dir,
@@ -817,8 +906,9 @@ export class Race {
       );
       if (this.gameOver) return;
     }
-    obstacles.forEach(([s, x], i) => {
+    obstacles.forEach(([s, x, route], i) => {
       if (
+        route === this.route &&
         !this.hits.has(i) &&
         Math.abs(this.s - s) < this.spec.length / 2 + 0.65 &&
         Math.abs(this.x - x) < this.spec.width / 2 + 1 &&
@@ -827,7 +917,7 @@ export class Race {
         this.hits.add(i);
         const offset = x - this.x;
         if (!this.hitBox(i, offset, this.v)) return;
-        const wall = walls.includes(s);
+        const wall = isWall(s);
         this.v *= 1 - (wall ? 0.018 : 0.11) * this.tuning.massRatio;
         this.vx -= offset * (wall ? 0.24 : 1.35);
         this.yawRate -= offset * this.tuning.yaw * (wall ? 0.08 : 0.32);
@@ -845,32 +935,45 @@ export const levels = {
   Hard: { limit: 31, lead: 6, gain: 0.55, look: 60, health: 46 },
 };
 export type Level = keyof typeof levels;
-export function driveCPU(cpu: Race, player: Race, level: Level = "Normal") {
+export function driveCPU(
+  cpu: Race,
+  player: Race,
+  level: Level = "Normal",
+  // A damaged kart avoids the jump.
+  choice: Route = cpu.body > levels[level].health ? -1 : 1,
+) {
   const skill = levels[level];
   if (cpu.gameOver || cpu.result) return;
   const s = cpu.s;
   const bendIndex = turns.findIndex((t) => t > s - 14);
   const bend = turns[bendIndex] ?? Infinity;
-  const ramp = ramps.find((t) => t > s - 10 && t < s + skill.look);
+  const ramp = rampsOn(cpu.route).find((t) => t > s - 10 && t < s + skill.look);
   const close =
-    !player.result && !player.gameOver && Math.abs(player.s - s) < 8;
+    !player.result &&
+    !player.gameOver &&
+    player.route === cpu.route &&
+    Math.abs(player.s - s) < 8;
   let target = 1.8 * Math.cos(s / 74);
   if (close) target = player.x + (cpu.x >= player.x ? 3.4 : -3.4);
   if (ramp) {
     const jump =
       cpu.brake > 0 &&
       cpu.body > skill.health &&
-      (ramp === 170 || ramp === 965 || ramp === 1560);
+      (ramp === fork.ramp || [0, 3, 5].includes(ramps.indexOf(ramp)));
     target = (jump ? 1 : -1) * 3 * rampSide(ramp);
   }
   // Aim inside the bend early to leave room for drift at higher entry speeds.
   if (level === "Hard" && bend - s < 48) target = bendIndex % 2 ? -4 : 4;
+  target = Math.max(-4, Math.min(4, target));
+  // Look ahead along the opening road and settle on one side before it divides.
+  if (!cpu.route && s > fork.start - 45 && s < fork.split)
+    target = choice * Math.max(3, spread(s + cpu.v * 0.35));
+  else if (!cpu.route && s >= fork.join && s < fork.end)
+    target = Math.sign(cpu.x) * spread(s + cpu.v * 0.35);
+  else if (cpu.route > 0) target = 0;
   const steer = Math.max(
     -1,
-    Math.min(
-      1,
-      (Math.max(-4, Math.min(4, target)) - cpu.x) * skill.gain - cpu.vx * 0.15,
-    ),
+    Math.min(1, (target - cpu.x) * skill.gain - cpu.vx * 0.15),
   );
   const limit = skill.limit;
   const braking =
@@ -889,7 +992,8 @@ export function bump(a: Race, b: Race) {
     Math.abs(a.y - b.y) > 1.45
   )
     return;
-  const dx = b.x - a.x,
+  // Compare positions on the main road in case only one kart has divided.
+  const dx = b.x + offset(b.s, b.route) - a.x - offset(a.s, a.route),
     ds = b.s - a.s;
   const xOverlap = (a.spec.width + b.spec.width) / 2 - Math.abs(dx);
   const sOverlap = (a.spec.length + b.spec.length) / 2 - Math.abs(ds);

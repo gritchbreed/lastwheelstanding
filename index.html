@@ -4,7 +4,18 @@
     name="viewport"
     content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"
   />
-  <link rel="icon" href="data:," /><title>Last Wheel Standing</title>
+  <meta name="theme-color" content="#114544" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Last Wheel" />
+  <meta
+    name="apple-mobile-web-app-status-bar-style"
+    content="black-translucent"
+  />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-180.png" />
+  <title>Last Wheel Standing</title>
   <link rel="stylesheet" href="/style.css" />
   <body>
     <header>
@@ -20,6 +31,7 @@
       <div id="duel" hidden></div>
       <div id="cheer"></div>
     </aside>
+    <div id="flash"></div>
     <div id="impact"></div>
     <div id="grade"></div>
     <div id="notice"></div>
@@ -45,17 +57,20 @@
           VS CPU
         </button>
         <div id="difficulty" role="group" aria-label="CPU difficulty"></div>
+        <div id="steering" role="group" aria-label="Touch steering"></div>
       </div>
       <button id="start" disabled>LOADING…</button>
       <button id="garage">⚙ Kart Setup</button>
+      <button class="sound" title="Sound (M)"></button>
       <p>
         <kbd>←</kbd> <kbd>→</kbd> Steer　<kbd>SPACE</kbd> Brake　<kbd>R</kbd>
-        Retry
+        Retry　<kbd>M</kbd> Sound
       </p>
-      <div id="rotate">Turn your phone sideways for a wider view</div>
+      <div id="steerNote" aria-live="polite"></div>
       <small>Line up before the ramp. Straighten the wheels for landing.</small>
     </section>
     <div id="touch">
+      <div id="slide" aria-hidden="true"><i></i></div>
       <button aria-label="Steer left">◀</button
       ><button aria-label="Steer right">▶</button
       ><button aria-label="Brake">BRAKE</button>
@@ -65,7 +80,9 @@
       <h2>PAUSED</h2>
       <button id="resume">RESUME ▶</button>
       <button id="restart">↻ RESTART</button>
+      <button class="sound"></button>
     </dialog>
+    <div id="rotate"><b>⟳</b>Turn your phone sideways to play</div>
     <button id="reset" aria-label="Retry">↻</button>
     <dialog id="setup" aria-labelledby="garageTitle">
       <form>

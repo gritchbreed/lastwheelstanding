@@ -16,7 +16,7 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
     triangles: number[] = [];
   for (let s = -16; s <= length + 100; s++) {
     const i = vertices.length / 3;
-    for (const x of [-220, 220]) vertices.push(x, elevation(s), -s);
+    for (const x of [-400, 400]) vertices.push(x, elevation(s), -s);
     if (i) triangles.push(i - 2, i - 1, i, i, i - 1, i + 1);
   }
   world.createCollider(
@@ -90,7 +90,7 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
       const c = world.getCollider(handle);
       const p = c.translation();
       const low = p.y - elevation(-p.z) < (item.kind === "tire" ? 0.8 : 1.05);
-      const offset = p.x - center(-p.z) - race.x;
+      const offset = p.x - center(-p.z, race.route) - race.x;
       if (
         race.strikeDebris(
           item.kind,
@@ -158,7 +158,9 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
         const speed = Math.max(3, v) * Math.sqrt(race.spec.mass / 140);
         b.body.applyImpulseAtPoint(
           {
-            x: speed * (heading(s) * 0.78 + offset * 0.33) + race.vx * 0.4,
+            x:
+              speed * (heading(s, b.route) * 0.78 + offset * 0.33) +
+              race.vx * 0.4,
             y: speed * 0.38,
             z: -speed * 0.87,
           },
@@ -172,12 +174,12 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   function step(race: Race, cpu?: Race) {
     if (cpu)
       rival.setNextKinematicTranslation({
-        x: center(cpu.s) + cpu.x,
+        x: center(cpu.s, cpu.route) + cpu.x,
         y: elevation(cpu.s) + cpu.y + 0.72,
         z: -cpu.s,
       });
     cart.setNextKinematicTranslation({
-      x: center(race.s) + race.x,
+      x: center(race.s, race.route) + race.x,
       y: elevation(race.s) + race.y + 0.72,
       z: -race.s,
     });

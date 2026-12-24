@@ -1,12 +1,22 @@
 import * as T from "three";
 import { scene, cart, camera } from "./scene";
-import { grade, heading, type Race } from "./race";
+import {
+  center,
+  elevation,
+  grade,
+  heading,
+  length,
+  spread,
+  type Race,
+} from "./race";
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // Recycle a single draw call for cardboard strips, sparks and paint chips.
 const pool = new T.InstancedMesh(
   new T.BoxGeometry(),
   new T.MeshBasicMaterial(),
-  640,
+  1000,
 );
 pool.frustumCulled = false;
 pool.count = 0;
@@ -21,9 +31,15 @@ const fragments = Array.from({ length: pool.instanceMatrix.count }, () => ({
   color: new T.Color(),
   life: 0,
   twist: 0,
+  gravity: 21,
+  bounce: false,
 }));
 let cursor = 0,
   shake = 0,
+  kick = 0,
+  lastFlash = -10,
+  streaks = 0,
+  grit = 0,
   lastBox = -10;
 
 // World-space shock rings and a short cloud of hot dust at the point of impact.
@@ -59,43 +75,83 @@ const dust = Array.from({ length: 18 }, (_, i) => {
 });
 const flare = new T.PointLight(0xff9d27, 0, 10);
 blast.add(flare);
-let age = 2;
+let age = 2,
+  glow = 0;
 blast.visible = false;
 const banner = document.getElementById("impact")!;
+const flash = document.getElementById("flash")!;
+// How hard the kart was hit in this step, from 0 to 1. A wrecked frame has no
+// strength left to lose, so its impact energy is used instead.
+export function severity(r: Race) {
+  if (r.time - r.damageAt > 0.02) return 0;
+  return Math.min(1, Math.max(r.lastDamage / 35, r.lastEnergy / 20000));
+}
 export function resetFx() {
   for (const f of fragments) f.life = 0;
-  shake = 0;
+  shake = kick = streaks = grit = 0;
+  lastFlash = -10;
   lastBox = -10;
+  flash.className = "";
   age = 2;
   blast.visible = false;
   banner.className = "";
 }
-export function burst(r: Race, box: boolean, title: string) {
+function next() {
+  const f = fragments[cursor++ % fragments.length];
+  f.gravity = 21;
+  f.bounce = false;
+  return f;
+}
+// Fragments are drawn only. They never touch the karts, crates or loose tires.
+// Power runs from 0 to 1 and scales the pieces, camera shake, light and title.
+export function burst(
+  r: Race,
+  box: boolean,
+  title: string,
+  power: number,
+  major = false,
+  origin = cart.position,
+) {
+  const own = origin === cart.position;
   if (box && r.time - lastBox < 0.1) return;
   if (box) lastBox = r.time;
   const colors = box
     ? [0xffce75, 0xfff6c9, 0xb05b26, 0xe69238]
     : [0xff4224, 0xffd72a, 0xffffff, 0xff8a00, 0x243456];
-  const strength = box ? 0.65 : 1;
-  shake = Math.max(shake, strength);
-  if (!box) {
+  if (own) shake = Math.max(shake, major ? 1.25 : 0.2 + power * 0.8);
+  if (own && major && !calm.matches) {
+    kick = 1;
+    // Leave time between flashes when several wheels go in quick succession.
+    if (r.time - lastFlash > 0.6) {
+      lastFlash = r.time;
+      flash.className = "";
+      void flash.offsetWidth;
+      flash.className = "on";
+    }
+  }
+  if (!box && power > 0.15) {
+    glow = power;
     age = 0;
     blast.visible = true;
-    blast.position.copy(cart.position);
+    blast.position.copy(origin);
     blast.position.y += 0.35;
     blast.rotation.x = -Math.atan(grade(r.s));
     flare.position.y = 1.3;
   }
-  for (let i = 0; i < (box ? 115 : 290); i++) {
-    const f = fragments[cursor++ % fragments.length];
+  const pieces = Math.round(
+    (box ? 50 + power * 100 : 30 + power * 270) * (major ? 1.2 : 1),
+  );
+  const force = 0.5 + power * 0.5;
+  for (let i = 0; i < pieces; i++) {
+    const f = next();
     const a = Math.random() * Math.PI * 2,
-      k = 3 + Math.random() * (box ? 12 : 20);
-    f.p.copy(cart.position);
+      k = (3 + Math.random() * (box ? 12 : 20)) * force;
+    f.p.copy(origin);
     f.p.y += box ? 1.15 : 0.6;
     f.p.z -= box ? 1.6 : 0;
     f.v.set(
-      r.v * heading(r.s) + Math.cos(a) * k,
-      Math.random() * (box ? 13 : 19) - 2 - grade(r.s) * r.v * 0.48,
+      r.v * heading(r.s, r.route) + Math.cos(a) * k,
+      Math.random() * (box ? 13 : 19) * force - 2 - grade(r.s) * r.v * 0.48,
       -r.v * 0.83 + Math.sin(a) * k,
     );
     f.size.set(
@@ -113,19 +169,87 @@ export function burst(r: Race, box: boolean, title: string) {
     f.life = 0.45 + Math.random() * 0.57;
     f.twist = Math.random() * 19;
   }
+  // Body panels tumble along the road for longer than the sparks.
+  const panels = box ? 0 : Math.round(power * 9) + (major ? 7 : 0);
+  for (let i = 0; i < panels; i++) {
+    const f = next();
+    f.p.copy(origin);
+    f.p.y += 0.5;
+    f.v.set(
+      r.v * heading(r.s, r.route) + Math.random() * 14 - 7,
+      4 + Math.random() * 6 - grade(r.s) * r.v * 0.7,
+      -r.v * (0.6 + Math.random() * 0.35),
+    );
+    f.size
+      .set(0.55, 0.1, 0.42)
+      .multiplyScalar(0.7 + Math.random() * (major ? 1.1 : 0.6));
+    f.color.setHex([0xc58a4c, 0x148786, 0xffbd19, 0xe72e24][i % 4]);
+    f.life = 1 + Math.random() * 0.6;
+    f.twist = 6 + Math.random() * 12;
+    f.bounce = true;
+  }
+  if (!own || !title) return;
   banner.textContent = title;
+  banner.style.setProperty("--power", String(0.8 + power * 0.45));
   banner.className = "";
   void banner.offsetWidth;
-  banner.className = box ? "blast" : "wreck";
+  banner.className = (box ? "blast" : "wreck") + (major ? " major" : "");
+}
+// Wind streaks beside the road and grit from the tires while driving.
+export function rush(r: Race, dt: number) {
+  const speed = Math.min(1, Math.max(0, (r.v - 19) / 14));
+  if (!calm.matches) streaks += dt * speed * 150;
+  while (streaks >= 1) {
+    streaks--;
+    const f = next();
+    const s = Math.min(length + 100, r.s + 14 + Math.random() * 26);
+    // Stay outside the lanes so the next bend remains visible.
+    const side = Math.random() < 0.5 ? -1 : 1;
+    f.p.set(
+      center(s, r.route) +
+        side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : spread(s))),
+      elevation(s) + 0.7 + Math.random() * 4.2,
+      -s,
+    );
+    f.v.set(-heading(s, r.route), grade(s), 1).multiplyScalar(8 + speed * 10);
+    f.size.set(0.045, 0.045, 1.4 + speed * 2.6);
+    f.color.setHex(0xfff8df);
+    f.life = 0.55;
+    f.gravity = 0;
+  }
+  const loose = r.offRoad;
+  if (r.grounded && r.v > 9)
+    grit += dt * Math.min(1, r.v / 28) * (loose ? 150 : 28);
+  while (grit >= 1) {
+    grit--;
+    const f = next();
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const s = r.s - r.spec.wheelbase / 2;
+    f.p.set(
+      center(s, r.route) + r.x + (side * r.spec.track) / 2,
+      elevation(s) + 0.12,
+      -s,
+    );
+    f.v.set(
+      side * Math.random() * 2.4,
+      1 + Math.random() * 2.6 - grade(s) * r.v * 0.6,
+      -r.v * 0.6,
+    );
+    f.size.setScalar(0.05 + Math.random() * (loose ? 0.16 : 0.08));
+    f.color.setHex(loose ? 0xdca865 : 0x9b8d80);
+    f.life = 0.25 + Math.random() * 0.25;
+    f.twist = 9;
+    f.gravity = 12;
+  }
 }
 export function updateFx(dt: number) {
   age += dt;
   blast.visible = age < 0.7;
   if (blast.visible) {
-    flare.intensity = 115 * Math.max(0, 1 - age * 3.8) ** 2;
+    flare.intensity = 150 * glow * Math.max(0, 1 - age * 3.8) ** 2;
     rings.forEach((ring, i) => {
-      ring.scale.setScalar(0.5 + age * (18 - i * 5));
-      ring.material.opacity = Math.max(0, 1 - age * 2.55);
+      ring.scale.setScalar(0.5 + age * (18 - i * 5) * (0.4 + glow * 0.8));
+      ring.material.opacity = glow * Math.max(0, 1 - age * 2.55);
     });
     dust.forEach((m, i) => {
       const a = i * 2.4,
@@ -135,18 +259,27 @@ export function updateFx(dt: number) {
         0.25 + age * (1 + (i % 4)),
         Math.sin(a) * r,
       );
-      m.scale.setScalar(0.15 + age * (1.8 + (i % 3)));
-      m.material.opacity = 0.55 * Math.max(0, 1 - age / 0.7);
+      m.scale.setScalar((0.15 + age * (1.8 + (i % 3))) * (0.4 + glow * 0.7));
+      m.material.opacity = (0.2 + glow * 0.4) * Math.max(0, 1 - age / 0.7);
     });
   }
   pool.count = 0;
   for (const f of fragments) {
     if (f.life <= 0) continue;
     f.life -= dt;
-    f.v.y -= 21 * dt;
+    f.v.y -= f.gravity * dt;
     f.p.addScaledVector(f.v, dt);
+    if (f.bounce) {
+      const floor = elevation(Math.min(length + 140, -f.p.z)) + 0.08;
+      if (f.p.y < floor) {
+        f.p.y = floor;
+        // Reflect relative to the slope so the panel keeps rolling downhill.
+        const slope = grade(Math.min(length + 140, -f.p.z)) * f.v.z;
+        f.v.y = slope + Math.max(0, slope - f.v.y) * 0.4;
+      }
+    }
     chip.position.copy(f.p);
-    if (f.size.z > 0.62)
+    if (!f.bounce && f.size.z > 0.62)
       chip.quaternion.setFromUnitVectors(axis, direction.copy(f.v).normalize());
     else chip.rotation.set(f.life * f.twist, f.twist, f.life * 14);
     chip.scale
@@ -159,7 +292,13 @@ export function updateFx(dt: number) {
   pool.instanceMatrix.needsUpdate = true;
   if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
   shake = Math.max(0, shake - 3.4 * dt);
-  if (shake > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  kick = Math.max(0, kick - 3 * dt);
+  if (kick > 0) {
+    // Widen the view for a moment. The camera itself keeps following the road.
+    camera.fov += 9 * kick ** 2;
+    camera.updateProjectionMatrix();
+  }
+  if (shake > 0 && !calm.matches) {
     camera.rotateZ(0.038 * shake * Math.sin(shake * 32));
     camera.translateY(0.19 * shake * Math.cos(shake * 25));
   }

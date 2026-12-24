@@ -24,6 +24,9 @@ import {
   boxes,
   rampSide,
   ramps,
+  fork,
+  spread,
+  type Route,
   grade,
   elevation,
 } from "./race";
@@ -110,6 +113,8 @@ function sign(
 }
 let seed = 71;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+// Scenery is placed relative to this line. The fork swaps it for each route.
+let line = (s: number) => center(s);
 const batches = new Map<T.BufferGeometry, [T.Matrix4, T.Color][]>();
 function prop(
   c: number,
@@ -123,7 +128,7 @@ function prop(
   tilt = 0,
 ) {
   const m = new T.Object3D();
-  m.position.set(center(s) + x, y + elevation(s), -s);
+  m.position.set(line(s) + x, y + elevation(s), -s);
   m.scale.set(w, h, d);
   m.rotation.z = tilt;
   m.updateMatrix();
@@ -167,9 +172,13 @@ function strip(
     [a, r],
     [b, r],
   ]) {
-    verts.push(center(s) + x, h + elevation(s) + (s === b ? dh : 0), -s);
+    verts.push(line(s) + x, h + elevation(s) + (s === b ? dh : 0), -s);
     cols.push(col.r, col.g, col.b);
   }
+}
+function pave(s: number, dashes = true) {
+  strip(s, s + 1, -5.6, 5.6, 0, 0x615956);
+  if (dashes && s % 6 < 3) strip(s, s + 1, -0.065, 0.065, 0.018, white);
 }
 for (let s = -16; s < length + 100; s++) {
   strip(
@@ -180,7 +189,12 @@ for (let s = -16; s < length + 100; s++) {
     -0.08,
     Math.floor(s / 9) % 2 ? 0xb6bd55 : 0xa7b655,
   );
-  strip(s, s + 1, -5.6, 5.6, 0, 0x615956);
+  if (s >= fork.start && s < fork.end) {
+    divide(s);
+    if (s % 80 === 0) flush();
+    continue;
+  }
+  pave(s);
   const bend = turns.find((t) => t - s > 20 && t - s <= 55);
   if (bend && (bend - s) % 8 === 0) {
     for (const d of [-1, 1])
@@ -193,131 +207,7 @@ for (let s = -16; s < length + 100; s++) {
         0xffbd21,
       );
   }
-  if (s % 6 < 3) strip(s, s + 1, -0.065, 0.065, 0.018, white);
-  for (const side of [-1, 1]) {
-    const x = side * 6.7;
-    strip(s, s + 1, x - 1.1, x + 1.1, -0.02, 0xdca865);
-    strip(
-      s,
-      s + 1,
-      x - 1.18 * side - 0.085,
-      x - 1.18 * side + 0.085,
-      0.03,
-      white,
-    );
-    strip(
-      s,
-      s + 1,
-      x - 0.8 * side - 0.37,
-      x - 0.8 * side + 0.37,
-      0.02,
-      Math.floor(s / 2) % 2 ? red : white,
-    );
-
-    const fence = side * 7.95;
-    prop(0x697787, s, fence, 0.84, 0.075, 1.8, 0.075);
-    prop(0xc3c9ca, s, fence, 1.54, 0.09, 0.08, 1.21);
-    prop(s % 2 ? 0xcf902f : 0xe4ae51, s, side * 7.49, 0.39, 0.92, 0.98, 1.06);
-    for (const k of [-0.31, 0.31])
-      prop(0x885429, s + k, side * 7.49, 0.39 + k * 0.22, 0.95, 1.01, 0.044);
-    for (let k = 0; k < 9; k++)
-      prop(
-        k % 2 ? 0xffd677 : 0xb58039,
-        s + rand() - 0.5,
-        side * 7.018,
-        0.1 + rand() * 0.72,
-        0.035,
-        0.025,
-        0.22,
-      );
-    if (s % 4 === 0 && turns.some((t) => Math.abs(t - s) < 15)) {
-      prop(ink, s, side * 7.25, 1.48, 1.25, 1.18, 0.12);
-      const direction =
-        turns.findIndex((t) => Math.abs(t - s) < 15) % 2 ? -1 : 1;
-      for (const d of [-1, 1])
-        prop(
-          yellow,
-          s - 0.09,
-          side * 7.25,
-          1.48 + d * 0.195,
-          0.68,
-          0.21,
-          0.16,
-          cube,
-          -d * direction * 0.61,
-        );
-    }
-    if (s % 4 === 0) {
-      const t = 10 + rand() * 10;
-      prop(0x75432c, s, t * side, 1, 0.5, 3, 0.5);
-      const size = 1.3 + rand() * 2;
-      prop(
-        rand() > 0.5 ? 0x1b6256 : 0x22715a,
-        s,
-        t * side,
-        2.4,
-        size,
-        size * 2.3,
-        size,
-        cone,
-      );
-      prop(
-        0x619d53,
-        s,
-        t * side,
-        2.4 + size * 0.8,
-        size * 0.75,
-        size * 1.9,
-        size * 0.75,
-        cone,
-      );
-      prop(
-        0x829d4c,
-        s,
-        side * (24 + rand() * 28),
-        -1,
-        12,
-        3 + rand() * 13,
-        12,
-        ball,
-      );
-    }
-    for (let row = 0; row < (s % 21 < 15 ? 2 : 1); row++) {
-      const px = side * (8.5 + row * 0.85 + rand() * 0.45),
-        h = rand() * 0.35 + row * 0.28,
-        c = colors[Math.floor(rand() * 6)];
-      prop(ink, s, px, 0.4, 0.42, 0.85, 0.32);
-      prop(c, s, px, 1 + h, 0.55, 0.75, 0.4);
-      prop(
-        [0xffbe8b, 0xa65936, 0xe49865][Math.floor(rand() * 3)],
-        s,
-        px,
-        1.56 + h,
-        0.23,
-        0.26,
-        0.22,
-        ball,
-      );
-      prop(c, s, px, 1.79 + h, 0.51, 0.14, 0.5);
-      for (const d of [-1, 1])
-        prop(
-          c,
-          s,
-          px + d * 0.37,
-          1.32 + h,
-          0.15,
-          0.68,
-          0.18,
-          cube,
-          -d * (0.18 + rand() * 1.6),
-        );
-    }
-    if (s % 14 === 0) {
-      prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
-      prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
-      prop(white, s, side * 7.95, 3.55, 0.68, 0.22, 0.14, cube, 0.5);
-    }
-  }
+  for (const side of [-1, 1]) roadside(s, side);
   if (s > 6 && s % 72 === 20) {
     for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
     for (let i = -14; i <= 14; i++) {
@@ -338,15 +228,201 @@ for (let s = -16; s < length + 100; s++) {
   }
   if (s % 80 === 0) flush();
 }
+function roadside(s: number, side: number) {
+  const x = side * 6.7;
+  strip(s, s + 1, x - 1.1, x + 1.1, -0.02, 0xdca865);
+  strip(
+    s,
+    s + 1,
+    x - 1.18 * side - 0.085,
+    x - 1.18 * side + 0.085,
+    0.03,
+    white,
+  );
+  strip(
+    s,
+    s + 1,
+    x - 0.8 * side - 0.37,
+    x - 0.8 * side + 0.37,
+    0.02,
+    Math.floor(s / 2) % 2 ? red : white,
+  );
 
-for (const r of ramps) {
+  const fence = side * 7.95;
+  prop(0x697787, s, fence, 0.84, 0.075, 1.8, 0.075);
+  prop(0xc3c9ca, s, fence, 1.54, 0.09, 0.08, 1.21);
+  prop(s % 2 ? 0xcf902f : 0xe4ae51, s, side * 7.49, 0.39, 0.92, 0.98, 1.06);
+  for (const k of [-0.31, 0.31])
+    prop(0x885429, s + k, side * 7.49, 0.39 + k * 0.22, 0.95, 1.01, 0.044);
+  for (let k = 0; k < 9; k++)
+    prop(
+      k % 2 ? 0xffd677 : 0xb58039,
+      s + rand() - 0.5,
+      side * 7.018,
+      0.1 + rand() * 0.72,
+      0.035,
+      0.025,
+      0.22,
+    );
+  if (s % 4 === 0 && turns.some((t) => Math.abs(t - s) < 15)) {
+    prop(ink, s, side * 7.25, 1.48, 1.25, 1.18, 0.12);
+    const direction = turns.findIndex((t) => Math.abs(t - s) < 15) % 2 ? -1 : 1;
+    for (const d of [-1, 1])
+      prop(
+        yellow,
+        s - 0.09,
+        side * 7.25,
+        1.48 + d * 0.195,
+        0.68,
+        0.21,
+        0.16,
+        cube,
+        -d * direction * 0.61,
+      );
+  }
+  if (s % 4 === 0) {
+    const t = 10 + rand() * 10;
+    prop(0x75432c, s, t * side, 1, 0.5, 3, 0.5);
+    const size = 1.3 + rand() * 2;
+    prop(
+      rand() > 0.5 ? 0x1b6256 : 0x22715a,
+      s,
+      t * side,
+      2.4,
+      size,
+      size * 2.3,
+      size,
+      cone,
+    );
+    prop(
+      0x619d53,
+      s,
+      t * side,
+      2.4 + size * 0.8,
+      size * 0.75,
+      size * 1.9,
+      size * 0.75,
+      cone,
+    );
+    prop(
+      0x829d4c,
+      s,
+      side * (24 + rand() * 28),
+      -1,
+      12,
+      3 + rand() * 13,
+      12,
+      ball,
+    );
+  }
+  for (let row = 0; row < (s % 21 < 15 ? 2 : 1); row++) {
+    const px = side * (8.5 + row * 0.85 + rand() * 0.45),
+      h = rand() * 0.35 + row * 0.28,
+      c = colors[Math.floor(rand() * 6)];
+    prop(ink, s, px, 0.4, 0.42, 0.85, 0.32);
+    prop(c, s, px, 1 + h, 0.55, 0.75, 0.4);
+    prop(
+      [0xffbe8b, 0xa65936, 0xe49865][Math.floor(rand() * 3)],
+      s,
+      px,
+      1.56 + h,
+      0.23,
+      0.26,
+      0.22,
+      ball,
+    );
+    prop(c, s, px, 1.79 + h, 0.51, 0.14, 0.5);
+    for (const d of [-1, 1])
+      prop(
+        c,
+        s,
+        px + d * 0.37,
+        1.32 + h,
+        0.15,
+        0.68,
+        0.18,
+        cube,
+        -d * (0.18 + rand() * 1.6),
+      );
+  }
+  if (s % 14 === 0) {
+    prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
+    prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
+    prop(white, s, side * 7.95, 3.55, 0.68, 0.22, 0.14, cube, 0.5);
+  }
+}
+// Kerb and bales between the routes, without a fence or crowd.
+function island(s: number, side: number) {
+  strip(
+    s,
+    s + 1,
+    side > 0 ? 5.6 : -7.4,
+    side > 0 ? 7.4 : -5.6,
+    -0.02,
+    0xdca865,
+  );
+  strip(
+    s,
+    s + 1,
+    side * 5.9 - 0.37,
+    side * 5.9 + 0.37,
+    0.02,
+    Math.floor(s / 2) % 2 ? red : white,
+  );
+  prop(s % 2 ? 0xcf902f : 0xe4ae51, s, side * 7.49, 0.39, 0.92, 0.98, 1.06);
+  for (const k of [-0.31, 0.31])
+    prop(0x885429, s + k, side * 7.49, 0.39 + k * 0.22, 0.95, 1.01, 0.044);
+}
+function divide(s: number) {
+  const gap = spread(s);
+  for (const route of [-1, 1] as Route[]) {
+    line = (p) => center(p, route);
+    pave(s, gap > 5);
+    roadside(s, route);
+    if (gap > 7.9) island(s, -route);
+  }
+  line = (p) => center(p);
+  if (gap <= 7.5) pave(s, gap < 0.6);
+  // Trees fill the island once it is wide enough.
+  if (gap > 13.5 && s % 5 === 0) {
+    const x = (rand() - 0.5) * 5,
+      size = 1.1 + rand() * 1.1;
+    prop(0x75432c, s, x, 0.8, 0.4, 2, 0.4);
+    prop(0x22715a, s, x, 2.2, size, size * 2.2, size, cone);
+    prop(
+      0x619d53,
+      s,
+      x,
+      2.2 + size * 0.8,
+      size * 0.75,
+      size * 1.8,
+      size * 0.75,
+      cone,
+    );
+  }
+  // A striped barrier marks the point where the road divides and meets.
+  if (gap > 6.6 && gap <= 7.9)
+    for (let k = 0; k < 3; k++)
+      prop(
+        k % 2 ? white : red,
+        s,
+        0,
+        0.25 + k * 0.45,
+        0.55 + (gap - 6.6) * 0.8,
+        0.45,
+        0.95,
+      );
+}
+
+for (const r of [...ramps, fork.ramp]) {
+  line = (s) => center(s, r === fork.ramp ? -1 : 0);
   const side = rampSide(r),
     mid = side * 3.4,
     left = mid - 3.4,
     right = mid + 3.4;
   for (let j = 0; j < 9; j++) {
     const a = r - 9 + j,
-      h = ground(a, side);
+      h = ground(a, side, r === fork.ramp ? -1 : 0);
     strip(a, a + 1, left, right, h + 0.03, 0xe6d7c1, 0.245);
     for (let k = 0; k < 3; k++) {
       const q = a + k / 3;
@@ -358,7 +434,7 @@ for (const r of ramps) {
           q + 0.303,
           Math.max(left, l),
           Math.min(right, l + 0.74),
-          ground(q, side) + 0.043,
+          ground(q, side, r === fork.ramp ? -1 : 0) + 0.043,
           rand() > 0.5 ? 0xba593d : 0xa64629,
           0.303 * 0.245,
         );
@@ -384,7 +460,7 @@ for (const r of ramps) {
         [a + 1, 0],
         [a + 1, h + 0.285],
       ]) {
-        verts.push(center(t) + edge, z + elevation(t), -t);
+        verts.push(line(t) + edge, z + elevation(t), -t);
         cols.push(0.28, 0.08, 0.025);
       }
     }
@@ -397,6 +473,7 @@ for (const r of ramps) {
     }
   }
 }
+line = (s) => center(s);
 for (let s = 570; s < 610; s += 0.5)
   strip(
     s,
@@ -407,6 +484,23 @@ for (let s = 570; s < 610; s += 0.5)
     0xba8664,
     ground(s + 0.5) - ground(s),
   );
+{
+  const gantry = new T.Group();
+  gantry.position.set(center(fork.start), elevation(fork.start), -fork.start);
+  scene.add(gantry);
+  for (const side of [-1, 1])
+    paint(part(gantry, ink, side * 7.6, 3, 0, 0.45, 6, 0.45), timber);
+  paint(part(gantry, ink, 0, 5.9, -0.1, 15.6, 0.3, 0.4), warning);
+  sign(gantry, "◀ JUMP", -3.75, 5.05, 0.16, 6.9, 1.6, "#df3a22", "#fff9df");
+  sign(gantry, "SLALOM ▶", 3.75, 5.05, 0.16, 6.9, 1.6, "#057bc9", "#fff9df");
+  const s = fork.split + 9;
+  const nose = new T.Group();
+  nose.position.set(center(s), elevation(s), -s);
+  scene.add(nose);
+  sign(nose, "◀  ▶", 0, 2.3, 0.1, 3.4, 1.3, "#ffbd09", "#192137");
+  for (const d of [-1, 1])
+    paint(part(nose, ink, d * 1.4, 1.2, 0, 0.16, 2.6, 0.16), timber);
+}
 for (const s of [14, length]) {
   for (let j = 0; j < 3; j++)
     for (let i = -10; i < 10; i++)
@@ -497,13 +591,13 @@ const road = new T.Mesh(
 road.receiveShadow = true;
 scene.add(road);
 
-export const crates = boxes.map(({ s, x, level }) => {
+export const crates = boxes.map(({ s, x, route, level }) => {
   const g = new T.Group();
   scene.add(g);
   g.rotation.x = -Math.atan(grade(s));
   const height = 0.7 + level * 1.405;
   g.position.set(
-    center(s) + x,
+    center(s, route) + x,
     elevation(s) + height * Math.cos(g.rotation.x),
     -s + height * Math.sin(g.rotation.x),
   );
@@ -950,4 +1044,3 @@ export function makeRival() {
     scratches: get(scratches),
   };
 }
-

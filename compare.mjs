@@ -10,18 +10,27 @@ import {
   ramps,
   rampSide,
   walls,
+  fork,
+  rampsOn,
+  spread,
 } from "./race.ts";
 
 // Hold the same lane with identical steering feedback for both runs.
-function run(brake, hold = 1) {
+function run(brake, hold = 1, route = 1) {
   let failure = null,
     held = false,
     frame = 0;
   const r = new Race();
   while (!r.gameOver && r.s < length && r.time < 140) {
     const turn = turns.find((t) => t > r.s - 14) ?? Infinity;
-    const fork = ramps.find((t) => t - r.s < 40 && t > r.s - 4);
-    const target = fork ? -2.7 * rampSide(fork) : 0;
+    const ramp = rampsOn(r.route).find((t) => t - r.s < 40 && t > r.s - 4);
+    // Follow one side while the road divides, then return to the centre.
+    const target = ramp
+      ? -2.7 * rampSide(ramp)
+      : r.route
+        ? 0
+        : (r.s < fork.split ? route : Math.sign(r.x)) *
+          spread(r.s + r.v * 0.35);
     const steer = Math.max(
       -1,
       Math.min(1, (target - r.x) * 0.52 - r.vx * 0.15),
@@ -55,8 +64,14 @@ assert.equal(careful.wheels, 4);
 assert.equal(full.remaining, 100);
 assert.equal(careful.remaining, 0);
 // Test both continuous modulation and less frequent brake inputs.
-for (const result of [careful, run(true, 8), run(true, 12), run(true, 20)]) {
-  assert.ok(Math.abs(result.failure / length - 0.735) < 0.005);
+for (const result of [
+  careful,
+  run(true, 1, -1),
+  run(true, 8),
+  run(true, 12),
+  run(true, 20),
+]) {
+  assert.ok(Math.abs(result.failure / length - 0.7655) < 0.005);
   console.log(
     "Brake failure",
     Math.round(result.failure),
@@ -178,7 +193,8 @@ broken.wheelLost = (i) => lost.push(i);
 for (const dir of [1, -1, 1, -1]) {
   const speed = broken.v;
   broken.collide(16000, dir, "wall");
-  assert.equal(broken.v, speed);
+  // Walls slow a wreck, but less than an intact kart.
+  assert.ok(broken.v < speed && broken.v > speed * 0.5);
   assert.equal(broken.gameOver, lost.length === 4);
   if (!broken.gameOver)
     for (let i = 0; i < 85; i++) broken.step(1 / 120, 0, false);
@@ -187,7 +203,7 @@ assert.equal(new Set(lost).size, 4);
 const frozen = broken.s;
 broken.step(1 / 120, 1, false);
 assert.equal(broken.s, frozen);
-console.log("Speed retained and wheel loss verified", lost);
+console.log("Reduced wall drag and wheel loss verified", lost);
 
 // Coasting down the plunge, climbing out of the dip and restarting on the rise.
 const { grade, elevation } = await import("./race.ts");
@@ -198,9 +214,9 @@ function coast(s, v) {
   for (let i = 0; i < 60; i++) r.step(1 / 120, 0, false);
   return r.v;
 }
-assert.ok(coast(1105, 20) > coast(5, 20));
-assert.ok(coast(1191, 20) < 20);
-assert.ok(coast(1191, 0) > 0);
+assert.ok(coast(1385, 20) > coast(5, 20));
+assert.ok(coast(1471, 20) < 20);
+assert.ok(coast(1471, 0) > 0);
 for (let i = 1; i < length; i++)
   assert.ok(
     Math.abs(elevation(i - 1) - elevation(i) - (grade(i) + grade(i - 1)) / 2) <
