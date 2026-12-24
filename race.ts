@@ -122,13 +122,25 @@ export const rampSide = (r: number) =>
   r === fork.ramp || ramps.indexOf(r) % 2 === 0 ? -1 : 1;
 export const walls = [365, 840, 1150, 1480, 1940].map(later);
 export const isWall = (s: number) => s === fork.wall || walls.includes(s);
+// Rows of hay bales reach almost to the middle from alternating sides, so
+// karts must weave through. Side -1 blocks the left and leaves the right open.
+export const hayRows = [
+  [615, -1],
+  [644, 1],
+  [1710, -1],
+  [1738, 1],
+  [2004, -1],
+  [2034, 1],
+];
+const bale = { width: 1.5, count: 4 };
+// Pass on the open side, close to the bales to keep the swing short.
+export const hayGap = (side: number) => -side * 2;
 const singles = [
   [115, -3],
   [253, 2],
   [329, -2],
   [430, 4],
   [556, -3],
-  [630, 2.7],
   [717, 3],
   [891, -2],
   [940, 3],
@@ -159,15 +171,31 @@ export const obstacles = [
   ...routeSingles,
   ...walls.flatMap((s) => wallRow(s, 0)),
   ...wallRow(fork.wall, 1),
+  ...hayRows.flatMap(([s, side]) =>
+    Array.from({ length: bale.count }, (_, i) => [
+      s,
+      side * (5.75 - i * bale.width),
+      0,
+      side,
+    ]),
+  ),
 ];
-export const boxes = obstacles.flatMap(([s, x, route], index) =>
-  Array.from({ length: isWall(s) ? 2 : 1 }, (_, level) => ({
-    s,
-    x,
-    route: route as Route,
-    level,
-    index,
-  })),
+export const boxes = obstacles.flatMap(([s, x, route, hay = 0], index) =>
+  Array.from(
+    {
+      length:
+        isWall(s) || Math.abs(x) > 2.5 * Math.abs(hay || Infinity) ? 2 : 1,
+    },
+    (_, level) => ({
+      s,
+      x,
+      route: route as Route,
+      // Side of a hay row, or 0 for cardboard.
+      hay,
+      level,
+      index,
+    }),
+  ),
 );
 // Each bend reverses the road's heading gradually over a fixed distance.
 export const turns = [
@@ -689,11 +717,11 @@ export class Race {
     }
     this.air = 0;
   }
-  private nextDebrisHit = { box: 0, tire: 0 };
+  private nextDebrisHit = { box: 0, tire: 0, hay: 0 };
   // Rapier resolves the loose body against a kinematic hull. Feed a capped
   // reaction back into the suspension and the four-wheel contact model.
   strikeDebris(
-    kind: "box" | "tire",
+    kind: "box" | "tire" | "hay",
     impulse: number,
     mass: number,
     offset: number,
@@ -733,7 +761,10 @@ export class Race {
     if (reward) {
       const points = tire ? 150 : 75;
       this.debrisPoints += points;
-      this.cheer(tire ? "TIRE HIT" : "BOX RETURN", points);
+      this.cheer(
+        tire ? "TIRE HIT" : kind === "hay" ? "HAY HIT" : "BOX RETURN",
+        points,
+      );
     }
     const energy = 0.5 * mass * speed ** 2;
     this.impact(
@@ -743,12 +774,38 @@ export class Race {
       this.wheels.map((w) => (w.side === Math.sign(side) ? 2 : 1)),
     );
     this.event(
-      flip ? "TIRE FLIP!" : tire ? "TIRE HIT!" : "BOX RETURN!",
+      flip
+        ? "TIRE FLIP!"
+        : tire
+          ? "TIRE HIT!"
+          : kind === "hay"
+            ? "HAY HIT!"
+            : "BOX RETURN!",
       tire ? 3 : 0,
     );
     return true;
   }
   hitBox = (_index: number, _offset: number, _speed: number): boolean => true;
+  // Heavy bales give way, but each one takes speed and strains the frame.
+  private hitHay(bales: number, offset: number) {
+    const before = this.v;
+    this.v *= (1 - Math.min(0.3, 0.15 * this.tuning.massRatio)) ** bales;
+    this.vx -= offset * 1.6;
+    this.yawRate -= offset * this.tuning.yaw * 0.5;
+    this.pitchRate += Math.min(1.6, before * 0.05);
+    this.shock = -1.4;
+    this.collisions++;
+    // The hay itself soaks up most of the lost energy.
+    this.impact(
+      0.5 * this.spec.mass * (before ** 2 - this.v ** 2),
+      450,
+      0.2,
+      this.wheels.map(
+        (w) => (w.front ? 2 : 0) + (w.side === Math.sign(offset) ? 1 : 0),
+      ),
+    );
+    this.event("HAY CRASH!", 0);
+  }
   hits = new Set<number>();
   event = (msg: string, _pieces: number) => {};
   collide(energy: number, dir: number, axis: "wall" | "side" | "end") {
@@ -907,17 +964,25 @@ export class Race {
       );
       if (this.gameOver) return;
     }
-    obstacles.forEach(([s, x, route], i) => {
+    let bales = 0,
+      push = 0;
+    obstacles.forEach(([s, x, route, hay], i) => {
       if (
         route === this.route &&
         !this.hits.has(i) &&
         Math.abs(this.s - s) < this.spec.length / 2 + 0.65 &&
-        Math.abs(this.x - x) < this.spec.width / 2 + 1 &&
+        Math.abs(this.x - x) <
+          this.spec.width / 2 + (hay ? bale.width / 2 : 1) &&
         this.y < 1
       ) {
         this.hits.add(i);
         const offset = x - this.x;
         if (!this.hitBox(i, offset, this.v)) return;
+        if (hay) {
+          bales++;
+          push += offset;
+          return;
+        }
         const wall = isWall(s);
         this.v *= 1 - (wall ? 0.018 : 0.11) * this.tuning.massRatio;
         this.vx -= offset * (wall ? 0.24 : 1.35);
@@ -926,6 +991,7 @@ export class Race {
         this.event(wall ? "WALL SMASH!" : "BOX BLAST!", 0);
       }
     });
+    if (bales) this.hitHay(bales, push / bales);
   }
 }
 
@@ -965,6 +1031,8 @@ export function driveCPU(
   }
   // Aim inside the bend early to leave room for drift at higher entry speeds.
   if (level === "Hard" && bend - s < 48) target = bendIndex % 2 ? -4 : 4;
+  const row = hayRows.find(([t]) => t > s - 2.4 && t < s + skill.look);
+  if (row) target = hayGap(row[1]);
   target = Math.max(-4, Math.min(4, target));
   // Look ahead along the opening road and settle on one side before it divides.
   if (!cpu.route && s > fork.start - 45 && s < fork.split)
@@ -977,9 +1045,12 @@ export function driveCPU(
     Math.min(1, (target - cpu.x) * skill.gain - cpu.vx * 0.15),
   );
   const limit = skill.limit;
+  // Chicanes need less braking than a tight bend.
+  const slow = (at: number, speed: number, lead: number) =>
+    cpu.v > speed &&
+    at - s < Math.max(16, (cpu.v ** 2 - speed ** 2) / 26 + lead);
   const braking =
-    cpu.v > limit &&
-    bend - s < Math.max(16, (cpu.v ** 2 - limit ** 2) / 26 + skill.lead);
+    slow(bend, limit, skill.lead) || (!!row && slow(row[0], limit + 3, 0));
   cpu.step(1 / 120, steer, braking);
 }
 

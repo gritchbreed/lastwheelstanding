@@ -41,6 +41,7 @@ import {
   type Route,
   isWall,
   obstacles,
+  hayRows,
 } from "./race";
 import {
   scene,
@@ -230,10 +231,12 @@ function start() {
     if (
       text === "BOX BLAST!" ||
       text === "WALL SMASH!" ||
-      text === "BOX RETURN!"
+      text === "BOX RETURN!" ||
+      text.startsWith("HAY")
     ) {
       const force =
-        (text === "WALL SMASH!" ? 1 : 0.6) * Math.min(1, race.v / 30);
+        (text === "WALL SMASH!" || text === "HAY CRASH!" ? 1 : 0.6) *
+        Math.min(1, race.v / 30);
       burst(race, true, text, force);
       boxSound(force);
       return;
@@ -658,6 +661,9 @@ function draw(dt: number) {
   $("#body").classList.toggle("critical", body < 35);
   if (!body) $("#body").textContent = "WRECKED";
   const ramp = rampsOn(race.route).find((r) => r > s + 9 && r < s + 65);
+  const row = race.route
+    ? undefined
+    : hayRows.find(([t]) => t > s && t < s + 55);
   const choosing = !race.route && s > fork.start - 90 && s < fork.split;
   const next = turns.findIndex((t) => t > s - 7);
   const distance = turns[next] - s;
@@ -686,22 +692,29 @@ function draw(dt: number) {
         ? msg
         : time < 1
           ? "GO!"
-          : choosing
-            ? "◀ JUMP   /   SLALOM ▶"
-            : ramp
-              ? rampSide(ramp) < 0
-                ? "◀ JUMP   /   BYPASS ▶"
-                : "◀ BYPASS   /   JUMP ▶"
-              : obstacles.some(
-                    ([t, , route]) =>
-                      isWall(t) && route === race.route && t > s && t < s + 48,
-                  )
-                ? "SMASH THROUGH!"
-                : brake === 0
-                  ? "BRAKES GONE"
-                  : brake < 20
-                    ? "LOW BRAKES"
-                    : "";
+          : row
+            ? row[1] < 0
+              ? "HAY! KEEP RIGHT ▶"
+              : "HAY! ◀ KEEP LEFT"
+            : choosing
+              ? "◀ JUMP   /   SLALOM ▶"
+              : ramp
+                ? rampSide(ramp) < 0
+                  ? "◀ JUMP   /   BYPASS ▶"
+                  : "◀ BYPASS   /   JUMP ▶"
+                : obstacles.some(
+                      ([t, , route]) =>
+                        isWall(t) &&
+                        route === race.route &&
+                        t > s &&
+                        t < s + 48,
+                    )
+                  ? "SMASH THROUGH!"
+                  : brake === 0
+                    ? "BRAKES GONE"
+                    : brake < 20
+                      ? "LOW BRAKES"
+                      : "";
   if (playing && choosing && body < 40)
     $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
   if (playing && ramp && body < 40 && !warning && time >= until)

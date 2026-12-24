@@ -49,6 +49,23 @@ export const timber = print(1024, 256, (c) => {
   }
   wear(c, 1024, 256, 5500);
 });
+export const straw = print(512, 256, (c) => {
+  c.fillStyle = "#d9a83f";
+  c.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 2600; i++) {
+    const x = random() * 512,
+      y = random() * 256;
+    c.strokeStyle = ["#f6d775b0", "#a8742499", "#ffe9a0a0"][i % 3];
+    c.lineWidth = 0.7 + random() * 1.6;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + 14 + random() * 34, y + random() * 12 - 6);
+    c.stroke();
+  }
+  // Baling twine
+  c.fillStyle = "#8a3b22";
+  for (const x of [130, 376]) c.fillRect(x, 0, 7, 256);
+});
 export const tape = print(128, 256, (c) => {
   c.fillStyle = "#a7aaa1";
   c.fillRect(0, 0, 128, 256);

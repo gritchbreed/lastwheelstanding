@@ -13,6 +13,8 @@ import {
   fork,
   rampsOn,
   spread,
+  hayRows,
+  hayGap,
 } from "./race.ts";
 
 // Hold the same lane with identical steering feedback for both runs.
@@ -24,13 +26,16 @@ function run(brake, hold = 1, route = 1) {
   while (!r.gameOver && r.s < length && r.time < 140) {
     const turn = turns.find((t) => t > r.s - 14) ?? Infinity;
     const ramp = rampsOn(r.route).find((t) => t - r.s < 40 && t > r.s - 4);
+    const row = hayRows.find(([t]) => t - r.s < 40 && t > r.s - 2.4);
     // Follow one side while the road divides, then return to the centre.
-    const target = ramp
-      ? -2.7 * rampSide(ramp)
-      : r.route
-        ? 0
-        : (r.s < fork.split ? route : Math.sign(r.x)) *
-          spread(r.s + r.v * 0.35);
+    const target = row
+      ? hayGap(row[1])
+      : ramp
+        ? -2.7 * rampSide(ramp)
+        : r.route
+          ? 0
+          : (r.s < fork.split ? route : Math.sign(r.x)) *
+            spread(r.s + r.v * 0.35);
     const steer = Math.max(
       -1,
       Math.min(1, (target - r.x) * 0.52 - r.vx * 0.15),
@@ -79,6 +84,37 @@ for (const result of [
     ((100 * result.failure) / length).toFixed(2) + "%",
   );
 }
+// Each hay row blocks one side and leaves a clear line on the other.
+for (const [s, side] of hayRows) {
+  const pass = (x, mass = 140) => {
+    const r = new Race({ ...standard, mass });
+    let crashes = 0;
+    r.event = (m) => {
+      if (m.startsWith("HAY")) crashes++;
+    };
+    r.s = s - 4;
+    r.x = x;
+    r.v = 26;
+    while (r.s < s + 3) r.step(1 / 120, 0, false);
+    return { crashes, v: r.v, body: r.body };
+  };
+  const open = pass(hayGap(side)),
+    blocked = pass(-hayGap(side)),
+    heavy = pass(-hayGap(side), 200);
+  assert.equal(open.crashes, 0);
+  assert.equal(open.body, 100);
+  assert.ok(blocked.crashes > 0 && blocked.body < 100);
+  assert.ok(blocked.v < open.v * 0.9 && heavy.v > blocked.v);
+}
+{
+  const cpu = new Race(),
+    nobody = new Race();
+  nobody.s = -999;
+  cpu.event = (m) => assert.ok(!m.startsWith("HAY"), "Normal must clear hay");
+  while (!cpu.result && cpu.time < 160) driveCPU(cpu, nobody);
+  assert.ok(cpu.result?.finished);
+}
+console.log(hayRows.length, "hay rows passed");
 const parked = new Race();
 for (let i = 0; i < 2400; i++) parked.step(1 / 120, 0, true);
 assert.equal(parked.brake, 100);

@@ -2,6 +2,7 @@ import {
   print,
   timber,
   cardboard,
+  straw,
   tape,
   plate,
   cpuPlate,
@@ -591,16 +592,38 @@ const road = new T.Mesh(
 road.receiveShadow = true;
 scene.add(road);
 
-export const crates = boxes.map(({ s, x, route, level }) => {
+export const crates = boxes.map(({ s, x, route, hay, level }) => {
   const g = new T.Group();
   scene.add(g);
   g.rotation.x = -Math.atan(grade(s));
-  const height = 0.7 + level * 1.405;
+  const height = hay ? 0.475 + level * 0.95 : 0.7 + level * 1.405;
   g.position.set(
     center(s, route) + x,
     elevation(s) + height * Math.cos(g.rotation.x),
     -s + height * Math.sin(g.rotation.x),
   );
+  if (hay) {
+    const turn = (rand() - 0.5) * 0.09;
+    const bale = paint(part(g, white, 0, 0, 0, 1.48, 0.94, 1), straw);
+    bale.rotation.y = turn;
+    bale.castShadow = bale.receiveShadow = true;
+    // The innermost bale carries an arrow towards the open side.
+    if (Math.abs(x) < 1.5) {
+      sign(
+        g,
+        hay < 0 ? "▶ ▶" : "◀ ◀",
+        0,
+        0.98,
+        0.1,
+        1.5,
+        0.72,
+        "#df3a22",
+        "#fff9df",
+      );
+      part(g, ink, 0, 0.75, 0.04, 0.1, 0.7, 0.08);
+    }
+    return g;
+  }
   paint(part(g, white, 0, 0, 0, 2, 1.4, 1.3), cardboard);
   part(g, 0xe7bb7d, 0, 0, 0, 0.26, 1.414, 1.316);
   for (const d of [-1, 1])

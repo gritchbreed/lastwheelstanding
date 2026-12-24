@@ -115,9 +115,11 @@ export function burst(
   const own = origin === cart.position;
   if (box && r.time - lastBox < 0.1) return;
   if (box) lastBox = r.time;
-  const colors = box
-    ? [0xffce75, 0xfff6c9, 0xb05b26, 0xe69238]
-    : [0xff4224, 0xffd72a, 0xffffff, 0xff8a00, 0x243456];
+  const colors = title.startsWith("HAY")
+    ? [0xffe08a, 0xd9a83f, 0xf6d775, 0xb98a35]
+    : box
+      ? [0xffce75, 0xfff6c9, 0xb05b26, 0xe69238]
+      : [0xff4224, 0xffd72a, 0xffffff, 0xff8a00, 0x243456];
   if (own) shake = Math.max(shake, major ? 1.25 : 0.2 + power * 0.8);
   if (own && major && !calm.matches) {
     kick = 1;

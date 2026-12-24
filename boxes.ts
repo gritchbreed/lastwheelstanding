@@ -10,6 +10,9 @@ import {
 } from "./race";
 import type { Group } from "three";
 
+const hayMass = 12;
+type Kind = "box" | "tire" | "hay";
+
 export function boxPhysics(world: R.World, meshes: Group[]) {
   // One continuous collision surface sampled from the rendered road.
   const vertices: number[] = [],
@@ -45,10 +48,15 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
         .setRotation(rotation),
     );
     world.createCollider(
-      R.ColliderDesc.cuboid(1, 0.7, 0.65)
-        .setMass(1)
-        .setFriction(0.64)
-        .setRestitution(0.29),
+      boxes[i].hay
+        ? R.ColliderDesc.cuboid(0.74, 0.47, 0.5)
+            .setMass(hayMass)
+            .setFriction(0.9)
+            .setRestitution(0.08)
+        : R.ColliderDesc.cuboid(1, 0.7, 0.65)
+            .setMass(1)
+            .setFriction(0.64)
+            .setRestitution(0.29),
       body,
     );
     return { body, mesh, pos, rotation, ...boxes[i] };
@@ -57,12 +65,12 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   const loose = new Map<
     number,
     {
-      kind: "box" | "tire";
+      kind: Kind;
       ignoreUntil: Map<Race, number>;
       rewarded: Set<Race>;
     }
   >();
-  function track(collider: R.Collider, kind: "box" | "tire", owner: Race) {
+  function track(collider: R.Collider, kind: Kind, owner: Race) {
     loose.set(collider.handle, {
       kind,
       ignoreUntil: new Map([[owner, owner.time + 0.45]]),
@@ -148,14 +156,17 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
           b.body.setBodyType(R.RigidBodyType.Dynamic, true);
           b.body.enableCcd(true);
           active.add(b);
-          track(b.body.collider(0), "box", race);
+          track(b.body.collider(0), b.hay ? "hay" : "box", race);
         }
         if (b.index !== index || b.level) continue;
         loose
           .get(b.body.collider(0).handle)!
           .ignoreUntil.set(race, race.time + 0.45);
         const p = b.body.translation();
-        const speed = Math.max(3, v) * Math.sqrt(race.spec.mass / 140);
+        const speed =
+          Math.max(3, v) *
+          Math.sqrt(race.spec.mass / 140) *
+          (b.hay ? hayMass * 0.5 : 1);
         b.body.applyImpulseAtPoint(
           {
             x:
