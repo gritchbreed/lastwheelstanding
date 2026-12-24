@@ -1,0 +1,48 @@
+import { chromium } from "playwright";
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e));
+  await p.goto(pathToFileURL("LastWheelStanding.html").href);
+  await p.click("#garage");
+  await p.waitForSelector("#bench canvas");
+  await p.screenshot({ path: "test-output/settings.jpg" });
+  const canvas = p.locator("#bench canvas");
+  const initial = await canvas.screenshot();
+  const rect = await canvas.boundingBox();
+  await p.mouse.move(rect.x + 80, rect.y + 190);
+  await p.mouse.down();
+  await p.mouse.move(rect.x + 215, rect.y + 198, { steps: 5 });
+  await p.mouse.up();
+  const rotated = await canvas.screenshot();
+  assert.ok(!rotated.equals(initial));
+  await p.locator("#spec-diameter").press("Home");
+  assert.ok(!(await canvas.screenshot()).equals(rotated));
+  await p.click("#defaults");
+
+  assert.equal(await p.locator("#setup input").count(), 15);
+  await p.locator("#spec-wheelbase").press("End");
+  assert.ok(await p.isDisabled("#apply"));
+  await p.click("#defaults");
+  await p.locator("#spec-mass").press("End");
+  await p.click("#apply");
+  await p.reload();
+  await p.click("#garage");
+  assert.equal(await p.inputValue("#spec-mass"), "200");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.screenshot({ path: "test-output/spec-mobile.jpg" });
+  await p.click("#defaults");
+  await p.click("#apply");
+  await p.click("#start");
+  await p.waitForSelector("body.play");
+  assert.deepEqual(errors, []);
+  console.log("Workshop rotation, tire preview, settings and start OK");
+} finally {
+  await browser.close();
+}

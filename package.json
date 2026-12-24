@@ -1,0 +1,19 @@
+{
+  "license": "MIT",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.18.0",
+    "@types/three": "^0.180.0",
+    "playwright": "^1.56.1",
+    "three": "^0.180.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node standalone.mjs"
+  },
+  "type": "module",
+  "devDependencies": {
+    "prettier": "^3.10.3"
+  }
+}

@@ -1,0 +1,953 @@
+import {
+  print,
+  timber,
+  cardboard,
+  tape,
+  plate,
+  cpuPlate,
+  freight,
+  warning,
+  wing,
+  enamel,
+  decal,
+  paint,
+  inkEdge,
+  banner,
+} from "./materials";
+import * as T from "three";
+import {
+  turns,
+  cushionAt,
+  center,
+  ground,
+  length,
+  boxes,
+  rampSide,
+  ramps,
+  grade,
+  elevation,
+} from "./race";
+export const scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(60, 1, 0.1, 340);
+scene.background = new T.Color(0x83d5df);
+scene.fog = new T.Fog(0xffe2ab, 42, 184);
+scene.add(new T.HemisphereLight(0xfffcf4, 0xb6b5cd, 1.85));
+export const sun = new T.DirectionalLight(0xfff2db, 2.15);
+sun.position.set(45, 80, 28);
+scene.add(sun, sun.target);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, {
+  left: -15,
+  right: 15,
+  top: 17,
+  bottom: -17,
+  near: 1,
+  far: 90,
+});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.normalBias = 0.024;
+sun.shadow.bias = -0.0002;
+
+const cube = new T.BoxGeometry(),
+  cone = new T.ConeGeometry(1, 1, 7),
+  ball = new T.IcosahedronGeometry(1, 1),
+  wheel = new T.CylinderGeometry(1, 1, 1, 32);
+const ink = 0x192137,
+  red = 0xdf3a22,
+  yellow = 0xffbd09,
+  white = 0xfff9df;
+const colors = [red, yellow, 0x148886, 0x256157, white, 0xd66545];
+export function part(
+  parent: T.Object3D,
+  c: number,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  g: T.BufferGeometry = cube,
+) {
+  const m = new T.Mesh(
+    g,
+    new T.MeshStandardMaterial({ color: c, flatShading: true }),
+  );
+  m.position.set(x, y, z);
+  m.scale.set(w, h, d);
+  parent.add(m);
+  return m;
+}
+function sign(
+  parent: T.Object3D,
+  str: string,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  bg: string,
+  fg: string,
+) {
+  const cv = document.createElement("canvas");
+  cv.width = 1024;
+  cv.height = 256;
+  const ctx = cv.getContext("2d")!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillStyle = fg;
+  ctx.textAlign = "center";
+  ctx.font = "italic 1000 195px Arial";
+  ctx.fillText(str, 512, 199, 975);
+  const map = new T.CanvasTexture(cv);
+  map.colorSpace = T.SRGBColorSpace;
+  const m = new T.Mesh(
+    new T.PlaneGeometry(w, h),
+    new T.MeshBasicMaterial({ map }),
+  );
+  m.position.set(x, y, z);
+  parent.add(m);
+}
+let seed = 71;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const batches = new Map<T.BufferGeometry, [T.Matrix4, T.Color][]>();
+function prop(
+  c: number,
+  s: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  d: number,
+  g: T.BufferGeometry = cube,
+  tilt = 0,
+) {
+  const m = new T.Object3D();
+  m.position.set(center(s) + x, y + elevation(s), -s);
+  m.scale.set(w, h, d);
+  m.rotation.z = tilt;
+  m.updateMatrix();
+  if (!batches.has(g)) batches.set(g, []);
+  batches.get(g)!.push([m.matrix, new T.Color(c)]);
+}
+function flush() {
+  batches.forEach((arr, g) => {
+    const mesh = new T.InstancedMesh(
+      g,
+      new T.MeshLambertMaterial(),
+      arr.length,
+    );
+    arr.forEach(([matrix, color], i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, color);
+    });
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
+  batches.clear();
+}
+const verts: number[] = [],
+  cols: number[] = [];
+function strip(
+  a: number,
+  b: number,
+  l: number,
+  r: number,
+  h: number,
+  c: number,
+  dh = 0,
+) {
+  const col = new T.Color(c);
+  for (const [s, x] of [
+    [a, l],
+    [a, r],
+    [b, l],
+    [b, l],
+    [a, r],
+    [b, r],
+  ]) {
+    verts.push(center(s) + x, h + elevation(s) + (s === b ? dh : 0), -s);
+    cols.push(col.r, col.g, col.b);
+  }
+}
+for (let s = -16; s < length + 100; s++) {
+  strip(
+    s,
+    s + 1,
+    -160,
+    160,
+    -0.08,
+    Math.floor(s / 9) % 2 ? 0xb6bd55 : 0xa7b655,
+  );
+  strip(s, s + 1, -5.6, 5.6, 0, 0x615956);
+  const bend = turns.find((t) => t - s > 20 && t - s <= 55);
+  if (bend && (bend - s) % 8 === 0) {
+    for (const d of [-1, 1])
+      strip(
+        s,
+        s + 0.35,
+        Math.min(5.35 * d, 3.6 * d),
+        Math.max(5.35 * d, 3.6 * d),
+        0.024,
+        0xffbd21,
+      );
+  }
+  if (s % 6 < 3) strip(s, s + 1, -0.065, 0.065, 0.018, white);
+  for (const side of [-1, 1]) {
+    const x = side * 6.7;
+    strip(s, s + 1, x - 1.1, x + 1.1, -0.02, 0xdca865);
+    strip(
+      s,
+      s + 1,
+      x - 1.18 * side - 0.085,
+      x - 1.18 * side + 0.085,
+      0.03,
+      white,
+    );
+    strip(
+      s,
+      s + 1,
+      x - 0.8 * side - 0.37,
+      x - 0.8 * side + 0.37,
+      0.02,
+      Math.floor(s / 2) % 2 ? red : white,
+    );
+
+    const fence = side * 7.95;
+    prop(0x697787, s, fence, 0.84, 0.075, 1.8, 0.075);
+    prop(0xc3c9ca, s, fence, 1.54, 0.09, 0.08, 1.21);
+    prop(s % 2 ? 0xcf902f : 0xe4ae51, s, side * 7.49, 0.39, 0.92, 0.98, 1.06);
+    for (const k of [-0.31, 0.31])
+      prop(0x885429, s + k, side * 7.49, 0.39 + k * 0.22, 0.95, 1.01, 0.044);
+    for (let k = 0; k < 9; k++)
+      prop(
+        k % 2 ? 0xffd677 : 0xb58039,
+        s + rand() - 0.5,
+        side * 7.018,
+        0.1 + rand() * 0.72,
+        0.035,
+        0.025,
+        0.22,
+      );
+    if (s % 4 === 0 && turns.some((t) => Math.abs(t - s) < 15)) {
+      prop(ink, s, side * 7.25, 1.48, 1.25, 1.18, 0.12);
+      const direction =
+        turns.findIndex((t) => Math.abs(t - s) < 15) % 2 ? -1 : 1;
+      for (const d of [-1, 1])
+        prop(
+          yellow,
+          s - 0.09,
+          side * 7.25,
+          1.48 + d * 0.195,
+          0.68,
+          0.21,
+          0.16,
+          cube,
+          -d * direction * 0.61,
+        );
+    }
+    if (s % 4 === 0) {
+      const t = 10 + rand() * 10;
+      prop(0x75432c, s, t * side, 1, 0.5, 3, 0.5);
+      const size = 1.3 + rand() * 2;
+      prop(
+        rand() > 0.5 ? 0x1b6256 : 0x22715a,
+        s,
+        t * side,
+        2.4,
+        size,
+        size * 2.3,
+        size,
+        cone,
+      );
+      prop(
+        0x619d53,
+        s,
+        t * side,
+        2.4 + size * 0.8,
+        size * 0.75,
+        size * 1.9,
+        size * 0.75,
+        cone,
+      );
+      prop(
+        0x829d4c,
+        s,
+        side * (24 + rand() * 28),
+        -1,
+        12,
+        3 + rand() * 13,
+        12,
+        ball,
+      );
+    }
+    for (let row = 0; row < (s % 21 < 15 ? 2 : 1); row++) {
+      const px = side * (8.5 + row * 0.85 + rand() * 0.45),
+        h = rand() * 0.35 + row * 0.28,
+        c = colors[Math.floor(rand() * 6)];
+      prop(ink, s, px, 0.4, 0.42, 0.85, 0.32);
+      prop(c, s, px, 1 + h, 0.55, 0.75, 0.4);
+      prop(
+        [0xffbe8b, 0xa65936, 0xe49865][Math.floor(rand() * 3)],
+        s,
+        px,
+        1.56 + h,
+        0.23,
+        0.26,
+        0.22,
+        ball,
+      );
+      prop(c, s, px, 1.79 + h, 0.51, 0.14, 0.5);
+      for (const d of [-1, 1])
+        prop(
+          c,
+          s,
+          px + d * 0.37,
+          1.32 + h,
+          0.15,
+          0.68,
+          0.18,
+          cube,
+          -d * (0.18 + rand() * 1.6),
+        );
+    }
+    if (s % 14 === 0) {
+      prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
+      prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
+      prop(white, s, side * 7.95, 3.55, 0.68, 0.22, 0.14, cube, 0.5);
+    }
+  }
+  if (s > 6 && s % 72 === 20) {
+    for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
+    for (let i = -14; i <= 14; i++) {
+      const y = 5.25 + i * i * 0.005;
+      prop(ink, s, i * 0.54, y, 0.58, 0.035, 0.045, cube, i * 0.019);
+      prop(
+        [0xffc327, 0xe83c19, 0x007974, white][(i + 14) % 4],
+        s,
+        i * 0.54,
+        y - 0.33,
+        0.245,
+        0.66,
+        0.035,
+        cone,
+        Math.PI + i * 0.019,
+      );
+    }
+  }
+  if (s % 80 === 0) flush();
+}
+
+for (const r of ramps) {
+  const side = rampSide(r),
+    mid = side * 3.4,
+    left = mid - 3.4,
+    right = mid + 3.4;
+  for (let j = 0; j < 9; j++) {
+    const a = r - 9 + j,
+      h = ground(a, side);
+    strip(a, a + 1, left, right, h + 0.03, 0xe6d7c1, 0.245);
+    for (let k = 0; k < 3; k++) {
+      const q = a + k / 3;
+      for (let i = -1; i < 9; i++) {
+        const l = left + i * 0.78 + ((k + j) % 2) * 0.39;
+        if (l >= right || l + 0.74 <= left) continue;
+        strip(
+          q,
+          q + 0.303,
+          Math.max(left, l),
+          Math.min(right, l + 0.74),
+          ground(q, side) + 0.043,
+          rand() > 0.5 ? 0xba593d : 0xa64629,
+          0.303 * 0.245,
+        );
+      }
+    }
+    for (const edge of [left, right]) {
+      const x = edge === left ? edge + 0.14 : edge - 0.14;
+      strip(
+        a,
+        a + 1,
+        x - 0.14,
+        x + 0.14,
+        h + 0.06,
+        j % 2 ? ink : yellow,
+        0.245,
+      );
+
+      for (const [t, z] of [
+        [a, 0],
+        [a + 1, 0],
+        [a, h + 0.04],
+        [a, h + 0.04],
+        [a + 1, 0],
+        [a + 1, h + 0.285],
+      ]) {
+        verts.push(center(t) + edge, z + elevation(t), -t);
+        cols.push(0.28, 0.08, 0.025);
+      }
+    }
+  }
+  for (const d of [-1, 1]) {
+    for (let i = 0; i < 12; i++) {
+      const a = r - 14 + i * 0.2,
+        x = mid + d * (12 - i) * 0.14;
+      strip(a, a + 0.23, x - 0.32, x + 0.32, 0.04, yellow);
+    }
+  }
+}
+for (let s = 570; s < 610; s += 0.5)
+  strip(
+    s,
+    s + 0.5,
+    -5.6,
+    5.6,
+    ground(s) + 0.04,
+    0xba8664,
+    ground(s + 0.5) - ground(s),
+  );
+for (const s of [14, length]) {
+  for (let j = 0; j < 3; j++)
+    for (let i = -10; i < 10; i++)
+      strip(
+        s + j * 0.56,
+        s + (j + 1) * 0.56,
+        i * 0.56,
+        (i + 1) * 0.56,
+        0.05,
+        (i + j) % 2 ? white : ink,
+      );
+  const gate = new T.Group();
+  gate.position.set(center(s), elevation(s), -s);
+  scene.add(gate);
+  for (const side of [-1, 1]) {
+    paint(part(gate, ink, side * 7, 3.3, 0, 0.55, 6.6, 0.58), timber);
+    paint(
+      part(gate, ink, side * 6.25, 4.72, 0, 0.27, 2.52, 0.32),
+      timber,
+    ).rotation.z = side * 0.82;
+    for (let k = 0; k < 5; k++)
+      part(gate, yellow, side * 7, k + 0.6, 0, 0.58, 0.45, 0.61);
+  }
+  paint(part(gate, ink, 0, 6.2, 0, 14.6, 1.68, 0.6), enamel);
+  paint(part(gate, red, 0, 5.32, 0, 14.65, 0.18, 0.68), warning);
+  decal(
+    gate,
+    banner(s === 14 ? "START" : "FINISH"),
+    0,
+    6.2,
+    0.326,
+    6.1,
+    1.6,
+    -0.018,
+  );
+  for (const d of [-1, 1]) {
+    const brace = paint(
+      part(gate, ink, d * 3.06, 6.2, 0.34, 0.23, 1.83, 0.07),
+      tape,
+    );
+    brace.rotation.z = d * 0.17;
+  }
+  for (const side of [-1, 1])
+    for (let i = 0; i < 9; i++)
+      for (let j = 0; j < 4; j++)
+        if ((i + j) % 2)
+          part(
+            gate,
+            white,
+            side * (3.35 + i * 0.41),
+            5.59 + j * 0.41,
+            0.32,
+            0.41,
+            0.41,
+            0.04,
+          );
+}
+flush();
+const geo = new T.BufferGeometry();
+geo.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+geo.setAttribute("color", new T.Float32BufferAttribute(cols, 3));
+geo.computeVertexNormals();
+
+const noise = document.createElement("canvas");
+noise.width = noise.height = 256;
+const ctx = noise.getContext("2d")!;
+const grain = ctx.createImageData(256, 256);
+for (let i = 0; i < grain.data.length; i += 4) {
+  const value = 125 + 130 * rand();
+  grain.data.set([value, value, value, 255], i);
+}
+ctx.putImageData(grain, 0, 0);
+const texture = new T.CanvasTexture(noise);
+texture.wrapS = texture.wrapT = T.RepeatWrapping;
+texture.anisotropy = 4;
+const uv = [];
+for (let i = 0; i < verts.length; i += 3)
+  uv.push(verts[i] / 5, verts[i + 2] / 5);
+geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+const road = new T.Mesh(
+  geo,
+  new T.MeshLambertMaterial({
+    vertexColors: true,
+    map: texture,
+    side: T.DoubleSide,
+  }),
+);
+road.receiveShadow = true;
+scene.add(road);
+
+export const crates = boxes.map(({ s, x, level }) => {
+  const g = new T.Group();
+  scene.add(g);
+  g.rotation.x = -Math.atan(grade(s));
+  const height = 0.7 + level * 1.405;
+  g.position.set(
+    center(s) + x,
+    elevation(s) + height * Math.cos(g.rotation.x),
+    -s + height * Math.sin(g.rotation.x),
+  );
+  paint(part(g, white, 0, 0, 0, 2, 1.4, 1.3), cardboard);
+  part(g, 0xe7bb7d, 0, 0, 0, 0.26, 1.414, 1.316);
+  for (const d of [-1, 1])
+    part(g, 0x99602d, 0, d * 0.565, 0.653, 1.98, 0.012, 0.012);
+  sign(g, "↑↑", -0.63, 0.19, 0.66, 0.47, 0.46, "#dba868", "#482c1a");
+  decal(g, freight, 0.47, -0.21, 0.663, 0.84, 0.48, level ? -0.13 : 0.08);
+  g.traverse((o) => {
+    if (o instanceof T.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  return g;
+});
+export const sky = new T.Group();
+scene.add(sky);
+for (let i = -6; i <= 6; i++) {
+  const h = 45 + rand() * 50,
+    x = i * 23;
+  part(sky, 0x4a8082, x, -32, -117, 36, h, 38, cone);
+  part(sky, white, x, h * 0.38 - 32, -117, 9, h * 0.25, 9.6, cone);
+  for (let j = -1; j <= 1; j++)
+    part(
+      sky,
+      0xffffff,
+      x + j * 6,
+      18 + Math.cos(i * 7) * 10,
+      -89,
+      8,
+      3 + rand() * 4,
+      5,
+      ball,
+    );
+}
+export const cart = new T.Group();
+scene.add(cart);
+export const chassis = new T.Group();
+cart.add(chassis);
+const add = (
+  c: number,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  g: T.BufferGeometry = cube,
+) => part(chassis, c, x, y, z, w, h, d, g);
+export const panels: T.Object3D[] = [];
+export const wheels: {
+  pivot: T.Group;
+  rotor: T.Group;
+  front: boolean;
+  side: number;
+}[] = [];
+const rubber = 0x161826,
+  steel = 0x9caab5;
+const torus = new T.TorusGeometry(0.362, 0.09, 12, 48).rotateY(Math.PI / 2);
+const rim = new T.TorusGeometry(0.287, 0.027, 8, 40).rotateY(Math.PI / 2);
+const axles: T.Mesh[] = [];
+for (const z of [-1.06, 1.06]) {
+  axles.push(part(cart, ink, 0, 0.45, z, 2.38, 0.09, 0.1));
+  for (const d of [-1, 1]) {
+    const pivot = new T.Group(),
+      rotor = new T.Group();
+    cart.add(pivot);
+    pivot.add(rotor);
+    pivot.position.set(d * (z < 0 ? 1.39 : 0.95), 0.452, z);
+    wheels.push({ pivot, rotor, side: d, front: z < 0 });
+    part(rotor, rubber, 0, 0, 0, 1.32, 1, 1, torus);
+    part(rotor, steel, 0, 0, 0, 1, 1, 1, rim);
+    for (let i = 0; i < 8; i++)
+      part(rotor, steel, 0, 0, 0, 0.014, 0.57, 0.014).rotation.x =
+        (i * Math.PI) / 8;
+    for (let i = 0; i < 18; i++) {
+      const a = (i * Math.PI) / 9;
+      part(
+        rotor,
+        i === 0 ? yellow : 0x303342,
+        0,
+        0.449 * Math.cos(a),
+        0.449 * Math.sin(a),
+        0.106,
+        0.009,
+        0.03,
+      ).rotation.x = a;
+    }
+    part(rotor, red, 0, 0, 0, 0.09, 0.21, 0.09, wheel).rotation.z = Math.PI / 2;
+    part(rotor, white, d * 0.11, 0, 0, 0.05, 0.035, 0.05, wheel).rotation.z =
+      Math.PI / 2;
+  }
+}
+
+// Reclaimed floorboards, packing case, exposed tub and bolted outriggers.
+const wood = (
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+) => paint(add(white, x, y, z, w, h, d), timber);
+const band = (
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+) => paint(add(white, x, y, z, w, h, d), tape);
+inkEdge(wood(0, 0.4, 0, 1.43, 0.17, 2.76));
+export const casing: T.Object3D[] = [];
+const tail = paint(add(white, 0, 0.835, 1.285, 1.56, 0.78, 0.11), cardboard);
+inkEdge(tail);
+casing.push(tail);
+for (const y of [0.52, 1.17]) inkEdge(wood(0, y, 1.36, 1.68, 0.12, 0.12));
+const number = decal(chassis, plate, -0.03, 0.845, 1.44, 0.77, 0.51, -0.092);
+tail.attach(number);
+const sleeves: T.Mesh[] = [];
+for (const d of [-1, 1]) {
+  const x = d * 0.73;
+  const rail = paint(add(white, x, 0.828, 0, 0.1, 0.77, 2.57), cardboard);
+  inkEdge(rail);
+  casing.push(rail);
+  const trim = paint(add(white, x, 1.21, 0, 0.155, 0.125, 2.76), enamel);
+  inkEdge(trim);
+  for (const z of [-1.13, 0.68]) {
+    band(x, 0.825, z, 0.186, 0.925, 0.19).rotation.x = z < 0 ? 0.13 : -0.1;
+  }
+  const brace = wood(x, 0.81, 1.38, 0.13, 0.84, 0.135);
+  brace.rotation.z = d * 0.072;
+  for (const y of [0.55, 1.08]) add(steel, x, y, 1.46, 0.05, 0.05, 0.035, ball);
+  const plateTape = band(
+    d * 0.336 - 0.026,
+    1.058 - d * 0.034,
+    1.453,
+    0.109,
+    0.185,
+    0.018,
+  );
+  plateTape.rotation.z = -d * 0.73;
+  tail.attach(plateTape);
+  const mount = paint(
+    add(white, d * 0.548, 0.818, 1.395, 0.156, 0.115, 0.156, wheel),
+    enamel,
+  );
+  mount.rotation.x = Math.PI / 2;
+  add(0xff341a, d * 0.548, 0.818, 1.47, 0.108, 0.063, 0.108, wheel).rotation.x =
+    Math.PI / 2;
+  add(0xffc077, d * 0.563, 0.85, 1.505, 0.047, 0.022, 0.023, ball);
+  const graphic = decal(chassis, plate, d * 0.79, 0.84, -0.41, 0.78, 0.48);
+  graphic.rotation.y = (d * Math.PI) / 2;
+  rail.attach(graphic);
+  const sticker = decal(chassis, freight, d * 0.79, 0.78, 0.29, 0.49, 0.29);
+  sticker.rotation.y = (d * Math.PI) / 2;
+  rail.attach(sticker);
+  wood(0.874 * d, 0.54, 0, 0.09, 0.1, 2.21).rotation.x = 0.084;
+  const support = paint(
+    add(ink, d * 0.64, 1.358, 1.04, 0.085, 0.59, 0.09),
+    enamel,
+  );
+  support.rotation.x = 0.33;
+  panels.push(support);
+  const wrap = band(d * 0.64, 1.345, 1.038, 0.104, 0.16, 0.11);
+  wrap.rotation.x = 0.33;
+  support.attach(wrap);
+  sleeves.push(add(0x196065, d * 0.393, 1.3, -0.26, 0.149, 0.165, 0.508, ball));
+  add(0x513327, d * 0.356, 1.305, -0.694, 0.14, 0.14, 0.13, ball);
+}
+const spoiler = paint(add(white, 0, 1.625, 1.142, 1.91, 0.19, 0.324), enamel);
+spoiler.rotation.z = 0.037;
+inkEdge(spoiler);
+const tag = decal(chassis, wing, 0, 1.625, 1.313, 1.9, 0.19, 0.037);
+spoiler.attach(tag);
+for (const d of [-1, 1]) {
+  const wrap = band(0.764 * d, 1.63 + d * 0.028, 1.146, 0.106, 0.21, 0.355);
+  wrap.rotation.z = -0.18 * d;
+  spoiler.attach(wrap);
+}
+panels.push(spoiler);
+// Cross-bracing remains visible after the cardboard skin is lost.
+for (const d of [-1, 1]) {
+  wood(d * 0.644, 0.815, 0.014, 0.07, 0.087, 2.57).rotation.x = d * 0.265;
+  wood(d * 0.644, 0.815, 0.014, 0.07, 0.085, 2.57).rotation.x = -d * 0.265;
+  wood(0.343 * d, 0.82, 1.253, 0.069, 0.84, 0.081).rotation.z = 0.88 * d;
+}
+const hood = paint(add(white, 0, 1, -1.008, 1.38, 0.4, 0.67), enamel);
+inkEdge(hood);
+casing.push(hood);
+add(ink, 0, 1.122, 0.425, 1, 0.68, 0.18);
+const hub = add(
+  ink,
+  0,
+  1.32,
+  -0.703,
+  1,
+  1,
+  1,
+  new T.TorusGeometry(0.312, 0.036, 8, 24),
+);
+hub.rotation.x = 0.34;
+add(steel, 0, 1.32, -0.703, 0.604, 0.054, 0.06);
+add(steel, 0, 1.16, -0.78, 0.056, 0.39, 0.054).rotation.x = 0.35;
+add(yellow, 0, 1.32, -0.684, 0.086, 0.086, 0.05, ball);
+decal(chassis, warning, 0, 0.98, -1.35, 1.27, 0.15).rotation.y = Math.PI;
+const smooth = new T.SphereGeometry(1, 32, 20);
+const torsoStart = chassis.children.length;
+add(0x11636b, 0, 1.36, 0.035, 0.48, 0.5, 0.35, smooth);
+add(ink, 0, 1.786, 0.06, 0.453, 0.18, 0.46, smooth);
+const helmet = add(0xffad09, 0, 2.024, 0.06, 0.48, 0.475, 0.48, smooth);
+helmet.material.flatShading = false;
+add(0xffe7b1, 0, 2.031, 0.06, 0.171, 0.49, 0.49, smooth);
+add(red, 0, 2.033, 0.06, 0.105, 0.497, 0.498, smooth);
+add(0x522d26, 0, 2.011, 0.05, 0.493, 0.127, 0.497, smooth);
+add(0x224152, 0, 2.026, -0.165, 0.488, 0.163, 0.425, smooth);
+for (const d of [-1, 1]) {
+  const lens = add(
+    0x91d0cc,
+    d * 0.208,
+    2.032,
+    -0.483,
+    0.178,
+    0.151,
+    0.11,
+    smooth,
+  );
+  lens.rotation.y = -d * 0.34;
+  add(ink, 0.485 * d, 2.013, 0.063, 0.04, 0.079, 0.079, ball);
+}
+add(red, 0, 1.685, 0.046, 0.445, 0.126, 0.463, smooth);
+export const scarf = new T.Mesh(
+  new T.PlaneGeometry(0.218, 1.35, 1, 14),
+  new T.MeshStandardMaterial({ color: 0xf53717, side: T.DoubleSide }),
+);
+chassis.add(scarf);
+// Pivot at the hips. Sleeves span moving shoulders and fixed grips.
+const driver = new T.Group();
+driver.position.set(0, 1.04, 0.035);
+const upperBody = chassis.children.slice(torsoStart);
+chassis.add(driver);
+for (const mesh of upperBody) driver.attach(mesh);
+const shoulder = new T.Vector3(),
+  grip = new T.Vector3(),
+  forward = new T.Vector3(0, 0, 1);
+export function poseDriver(lean: number, body = driver, arms = sleeves) {
+  body.rotation.z = -lean;
+  for (const sleeve of arms) {
+    const side = Math.sign(sleeve.position.x);
+    shoulder
+      .set(side * 0.36, 0.34, 0)
+      .applyQuaternion(body.quaternion)
+      .add(body.position);
+    grip.set(side * 0.356, 1.305, -0.694);
+    sleeve.position.lerpVectors(grip, shoulder, 0.5);
+    sleeve.scale.z = shoulder.distanceTo(grip) * 0.59;
+    sleeve.quaternion.setFromUnitVectors(
+      forward,
+      shoulder.sub(grip).normalize(),
+    );
+  }
+}
+export function flutter(time: number, speed: number) {
+  const pos = scarf.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const u = Math.floor(i / 2) / 14;
+    const v = Math.min(1, speed / 24);
+    pos.setXYZ(
+      i,
+      -0.29 +
+        ((i % 2) - 0.5) * 0.217 -
+        u * 0.58 +
+        Math.sin(u * 6 - time * 10) * u * 0.12,
+      1.68 +
+        u * (0.17 + v * 0.45) +
+        Math.sin(u * 8 - time * 12) * u * (0.058 + 0.118 * v),
+      0.35 + u * (1.04 + 0.72 * v),
+    );
+  }
+  pos.needsUpdate = true;
+  scarf.geometry.computeVertexNormals();
+}
+flutter(0, 0);
+const scars = print(512, 256, (c) => {
+  for (let i = 0; i < 21; i++) {
+    c.strokeStyle = i % 2 ? "#381811cf" : "#fff1b99c";
+    c.lineWidth = 1 + (i % 6);
+    c.beginPath();
+    const x = i % 2 ? i * 5 : 512 - i * 3,
+      y = (i * 51) % 240;
+    c.moveTo(x, y);
+    c.lineTo(x + (i % 2 ? 1 : -1) * (33 + i * 4), y - 35);
+    c.stroke();
+  }
+});
+export const scratches = decal(chassis, scars, 0, 0.83, 1.462, 1.58, 0.8);
+scratches.material.transparent = true;
+scratches.material.depthWrite = false;
+const stripe = paint(add(white, 0, 0.414, 1.458, 1.87, 0.125, 0.123), warning);
+inkEdge(stripe);
+panels.push(stripe);
+cart.traverse((o) => {
+  if (o instanceof T.Mesh) {
+    o.castShadow = true;
+    o.receiveShadow = true;
+  }
+});
+const fade = document.createElement("canvas");
+fade.width = fade.height = 128;
+const brush = fade.getContext("2d")!,
+  gradient = brush.createRadialGradient(64, 64, 0, 64, 64, 64);
+gradient.addColorStop(0, "#000e");
+gradient.addColorStop(0.52, "#0008");
+gradient.addColorStop(1, "#0000");
+brush.fillStyle = gradient;
+brush.fillRect(0, 0, 128, 128);
+const shade = new T.CanvasTexture(fade);
+export const shadow = new T.Group();
+scene.add(shadow);
+for (const p of [null, ...wheels]) {
+  const mesh = new T.Mesh(
+    new T.PlaneGeometry(1, 1),
+    new T.MeshBasicMaterial({
+      map: shade,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(p?.pivot.position.x ?? 0, 0, p?.pivot.position.z ?? 0);
+  mesh.scale.set(p ? 0.65 : 3.7, p ? 1.15 : 4.6, 1);
+  shadow.add(mesh);
+}
+
+const bumper = add(ink, 0, 0.46, -1.45, 2.7, 0.14, 0.2);
+const ends = [-1, 1].map((d) =>
+  add(yellow, d * 1.28, 0.46, -1.45, 0.14, 0.15, 0.21),
+);
+export function fitCart(p: import("./race").Spec) {
+  const sx = p.width / 2.7,
+    sz = p.length / 3.1;
+  chassis.scale.set(sx, 1, sz);
+  bumper.scale.x = p.width / sx;
+  ends.forEach(
+    (m, i) => (m.position.x = ((i ? 1 : -1) * (p.width / 2 - 0.07)) / sx),
+  );
+  axles.forEach((a, i) => {
+    a.position.set(0, p.diameter / 2, ((i ? 1 : -1) * p.wheelbase) / 2);
+    a.scale.x = p.track;
+  });
+  wheels.forEach(({ pivot, rotor, front, side }, i) => {
+    pivot.position.set(
+      (side * p.track) / 2,
+      p.diameter / 2,
+      ((front ? -1 : 1) * p.wheelbase) / 2,
+    );
+    rotor.scale.set(
+      p.tireWidth / 0.2376,
+      p.diameter / 0.904,
+      p.diameter / 0.904,
+    );
+    const shade = shadow.children[i + 1];
+    shade.position.set(pivot.position.x, 0, pivot.position.z);
+    shade.scale.set(p.tireWidth * 2.7, p.diameter * 1.27, 1);
+  });
+  shadow.children[0].scale.set(3.7 * sx, 4.6 * sz, 1);
+}
+
+// Inflatable arrest barrier. Its front face is the runout contact plane.
+export const cushion = new T.Group();
+scene.add(cushion);
+cushion.position.set(center(cushionAt), elevation(cushionAt), -cushionAt);
+cushion.rotation.x = -Math.atan(grade(cushionAt));
+const padShape = new T.SphereGeometry(1, 18, 14);
+for (let i = -4; i <= 4; i++) {
+  const pad = part(
+    cushion,
+    i % 2 ? 0xffb814 : 0xe64626,
+    i * 1.64,
+    1.14,
+    -1.36,
+    1.13,
+    1.65,
+    1.48,
+    padShape,
+  );
+  pad.material.flatShading = false;
+  pad.castShadow = true;
+}
+paint(part(cushion, white, 0, 0.36, -0.04, 14.9, 0.46, 0.34), warning);
+decal(cushion, banner("SOFT LANDING"), 0, 1.43, 0.17, 5.6, 1.16);
+
+// Clone once at the standard dimensions. Keep the CPU independent of garage changes.
+export const playerView = {
+  cart,
+  chassis,
+  wheels,
+  panels,
+  casing,
+  scratches,
+  shadow,
+  driver,
+  sleeves,
+};
+export function makeRival() {
+  const objects = new Map<T.Object3D, T.Object3D>();
+  function clone<G extends T.Object3D>(original: G): G {
+    const copy = original.clone(false);
+    objects.set(original, copy);
+    if (copy instanceof T.Mesh) {
+      copy.material = copy.material.clone();
+      const m = copy.material;
+      if (m.map === plate) m.map = cpuPlate;
+      if (m.map === enamel) {
+        m.map = null;
+        m.color.set(0x057bc9);
+      }
+      if (original.id === helmet.id) m.color.set(0x08caff);
+      if (original.id === scarf.id) m.color.set(0x1de2ff);
+    }
+    for (const child of original.children) copy.add(clone(child));
+    return copy;
+  }
+  const model = clone(cart),
+    shade = clone(shadow);
+  scene.add(model, shade);
+  model.visible = shade.visible = false;
+  const get = <G extends T.Object3D>(o: G) => objects.get(o) as G;
+  return {
+    cart: model,
+    shadow: shade,
+    chassis: get(chassis),
+    driver: get(driver),
+    sleeves: sleeves.map(get),
+    wheels: wheels.map((w) => ({
+      ...w,
+      rotor: get(w.rotor),
+      pivot: get(w.pivot),
+    })),
+    panels: panels.map(get),
+    casing: casing.map(get),
+    scratches: get(scratches),
+  };
+}
+

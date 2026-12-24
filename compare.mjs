@@ -1,0 +1,361 @@
+import assert from "node:assert/strict";
+import {
+  Race,
+  driveCPU,
+  bump,
+  verdict,
+  standard,
+  turns,
+  length,
+  ramps,
+  rampSide,
+  walls,
+} from "./race.ts";
+
+// Hold the same lane with identical steering feedback for both runs.
+function run(brake, hold = 1) {
+  let failure = null,
+    held = false,
+    frame = 0;
+  const r = new Race();
+  while (!r.gameOver && r.s < length && r.time < 140) {
+    const turn = turns.find((t) => t > r.s - 14) ?? Infinity;
+    const fork = ramps.find((t) => t - r.s < 40 && t > r.s - 4);
+    const target = fork ? -2.7 * rampSide(fork) : 0;
+    const steer = Math.max(
+      -1,
+      Math.min(1, (target - r.x) * 0.52 - r.vx * 0.15),
+    );
+    if (frame++ % hold === 0)
+      held =
+        brake &&
+        turn - r.s < Math.max(16, (r.v * r.v - 16 ** 2) / 26 + 15) &&
+        r.v > 16;
+    r.step(1 / 120, steer, held);
+    if (!r.brake && failure === null) failure = r.s;
+  }
+  assert.ok(r.s >= length || (!brake && r.gameOver));
+  return {
+    wheels: r.wheelCount,
+    time: r.time,
+    kmh: r.peak * 3.6,
+    hits: r.collisions,
+    remaining: r.brake,
+    failure,
+  };
+}
+const full = run(false);
+const careful = run(true);
+console.table({ full, careful });
+assert.ok(full.kmh > 100);
+assert.ok(full.hits > careful.hits);
+// A broken frame can now finish faster. The cost is wheel loss, not time.
+assert.ok(full.wheels < careful.wheels);
+assert.equal(careful.wheels, 4);
+assert.equal(full.remaining, 100);
+assert.equal(careful.remaining, 0);
+// Test both continuous modulation and less frequent brake inputs.
+for (const result of [careful, run(true, 8), run(true, 12), run(true, 20)]) {
+  assert.ok(Math.abs(result.failure / length - 0.735) < 0.005);
+  console.log(
+    "Brake failure",
+    Math.round(result.failure),
+    "m",
+    ((100 * result.failure) / length).toFixed(2) + "%",
+  );
+}
+const parked = new Race();
+for (let i = 0; i < 2400; i++) parked.step(1 / 120, 0, true);
+assert.equal(parked.brake, 100);
+assert.equal(parked.s, 0);
+
+// Repeat the same approach, varying only the steering during flight.
+function landing(input, speed = 28) {
+  const r = new Race();
+  r.s = 160;
+  r.x = -3;
+  r.v = speed;
+  let jumps = 0;
+  r.event = (m) => {
+    if (m.startsWith("JUMP")) jumps++;
+  };
+  for (let i = 0; i < 240 && !r.rebound; i++)
+    r.step(1 / 120, r.air > 0 ? input : 0, false);
+  assert.ok(r.rebound);
+  const origin = r.y;
+  const impulse = r.vx;
+  let height = 0,
+    skid = 0;
+  // Measure settling before the next obstacle at 253 m.
+  for (let i = 0; i < 210; i++) {
+    r.step(1 / 120, 0, false);
+    height = Math.max(height, r.y - origin);
+    skid = Math.max(skid, Math.abs(r.skid));
+  }
+  assert.equal(jumps, 1);
+  assert.equal(r.recovery, 0);
+  assert.ok(Math.abs(r.pitch) < 0.01 && Math.abs(r.skid) < 0.01);
+  return { impulse, height, skid };
+}
+const straight = landing(0),
+  left = landing(-1),
+  right = landing(1),
+  slow = landing(0, 18);
+console.table({ straight, left, right, slow });
+assert.ok(straight.height > slow.height);
+assert.ok(left.impulse < 0 && right.impulse > 0);
+assert.ok(right.skid > straight.skid);
+
+for (const ramp of ramps) {
+  for (const side of [-1, 1]) {
+    const race = new Race();
+    race.s = ramp - 10;
+    race.x = 3 * side;
+    race.v = 23;
+    let height = 0;
+    while (race.s < ramp + 5) {
+      race.step(1 / 120, 0, false);
+      height = Math.max(height, race.y);
+    }
+    assert.ok(side === rampSide(ramp) ? height > 2 : height === 0);
+  }
+}
+for (const wall of walls) {
+  for (let i = -66; i <= 66; i++) {
+    const race = new Race();
+    race.s = wall - 4;
+    race.v = 30;
+    race.x = i / 10;
+    while (race.s < wall + 2) race.step(1 / 120, 0, false);
+    assert.ok(race.hits.size > 0);
+  }
+}
+console.log(
+  ramps.length * 2,
+  "ramp approaches and",
+  walls.length * 133,
+  "wall approaches passed",
+);
+
+function approach(ramp, x, v, spec = {}) {
+  const r = new Race({ ...standard, ...spec });
+  r.s = ramp - 11;
+  r.x = x;
+  r.v = v;
+  let tilt = 0;
+  for (let i = 0; i < 480 && r.s < ramp + 55; i++) {
+    r.step(1 / 120, 0, false);
+    if (Math.abs(r.tilt) > Math.abs(tilt)) tilt = r.tilt;
+  }
+  return { tilt, damage: r.lastDamage, body: r.body, landings: r.landings };
+}
+for (const t of ramps) {
+  const side = rampSide(t);
+  const clean = approach(t, 3 * side, 30),
+    partial = approach(t, 0, 30),
+    avoid = approach(t, -3 * side, 30);
+  assert.equal(partial.landings, 1);
+  assert.equal(clean.landings, 1);
+  assert.equal(avoid.damage, 0);
+  assert.ok(partial.tilt * side > 0.5);
+  assert.ok(partial.damage > clean.damage);
+  assert.ok(partial.damage > approach(t, 0, 20).damage);
+  assert.ok(partial.damage > approach(t, 0, 30, { durability: 160 }).damage);
+  assert.equal(approach(t, 0, 35, { durability: 50 }).body, 0);
+  console.log(
+    t,
+    clean.damage.toFixed(1),
+    partial.damage.toFixed(1),
+    avoid.damage,
+  );
+}
+
+const broken = new Race();
+broken.v = 30;
+broken.body = 1;
+const lost = [];
+broken.wheelLost = (i) => lost.push(i);
+for (const dir of [1, -1, 1, -1]) {
+  const speed = broken.v;
+  broken.collide(16000, dir, "wall");
+  assert.equal(broken.v, speed);
+  assert.equal(broken.gameOver, lost.length === 4);
+  if (!broken.gameOver)
+    for (let i = 0; i < 85; i++) broken.step(1 / 120, 0, false);
+}
+assert.equal(new Set(lost).size, 4);
+const frozen = broken.s;
+broken.step(1 / 120, 1, false);
+assert.equal(broken.s, frozen);
+console.log("Speed retained and wheel loss verified", lost);
+
+// Coasting down the plunge, climbing out of the dip and restarting on the rise.
+const { grade, elevation } = await import("./race.ts");
+function coast(s, v) {
+  const r = new Race();
+  r.s = s;
+  r.v = v;
+  for (let i = 0; i < 60; i++) r.step(1 / 120, 0, false);
+  return r.v;
+}
+assert.ok(coast(1105, 20) > coast(5, 20));
+assert.ok(coast(1191, 20) < 20);
+assert.ok(coast(1191, 0) > 0);
+for (let i = 1; i < length; i++)
+  assert.ok(
+    Math.abs(elevation(i - 1) - elevation(i) - (grade(i) + grade(i - 1)) / 2) <
+      1e-8,
+  );
+console.log(
+  "Elevation, downhill acceleration, uphill deceleration and restart passed",
+);
+
+assert.equal(broken.result.finished, false);
+assert.equal(broken.result.wheelPoints, 1200);
+assert.equal(broken.result.destructionPoints, 1000);
+assert.equal(broken.result.finishPoints, 0);
+assert.equal(broken.result.lastWheelPoints, 0);
+broken.coast(1 / 120);
+assert.equal(broken.s, frozen);
+for (const dir of [-1, 1]) {
+  const kart = new Race();
+  kart.v = 25;
+  for (let i = 0; i < 28; i++) kart.step(1 / 120, dir, false);
+  assert.ok(kart.driverLean * dir > 0.2);
+  kart.step(1 / 120, -dir, false);
+  assert.ok(kart.driverLean * dir > 0);
+  for (let i = 0; i < 40; i++) kart.step(1 / 120, -dir, false);
+  assert.ok(kart.driverLean * dir < 0);
+}
+function trickRun(direction, hold) {
+  const r = new Race();
+  r.x = -3;
+  r.v = 30;
+  r.s = 159;
+  let t = 0;
+  for (let i = 0; i < 300 && !r.landings; i++) {
+    if (r.air > 0) t += 1 / 120;
+    r.step(1 / 120, r.air && t < hold ? direction : 0, false);
+  }
+  assert.equal(r.landings, 1);
+  assert.equal(r.distancePoints, Math.round(r.bestJump * 12));
+  return r;
+}
+const levelJump = trickRun(0, 0);
+for (const dir of [-1, 1]) {
+  const jump = trickRun(dir, 2);
+  assert.equal(jump.stuntPoints, 0);
+  assert.equal(jump.bestJump, levelJump.bestJump);
+  assert.equal(jump.lastDamage, levelJump.lastDamage);
+}
+for (const speed of [5, 32]) {
+  const r = new Race();
+  r.s = length - 0.01;
+  r.time = 100;
+  r.body = 10;
+  r.v = speed;
+  r.distancePoints = 200;
+  r.step(1 / 120, 0, false);
+  assert.equal(r.result.total, 13500);
+  const score = r.result;
+  for (let i = 0; i < 500; i++) r.coast(1 / 120);
+  assert.ok(r.stopped && r.s > length);
+  assert.equal(r.impactTime >= 0, speed === 32);
+  assert.equal(r.result, score);
+  assert.equal(r.time, score.time);
+}
+console.log("Driver lean, steady jumps, damage and finish scoring passed");
+
+{
+  const rival = new Race(),
+    human = new Race();
+  rival.x = 2.15;
+  human.x = -2.15;
+  for (let i = 0; i < 120 * 150 && !rival.result && !rival.gameOver; i++)
+    driveCPU(rival, human);
+  assert.ok(rival.result && rival.bestJump > 0 && rival.brake < 100);
+  assert.equal(verdict(broken, rival), "CPU WINS");
+  assert.equal(verdict(rival, broken), "YOU WIN");
+  assert.equal(verdict(rival, rival), "DRAW");
+  const left = new Race(),
+    right = new Race();
+  left.x = -1;
+  right.x = 1;
+  left.vx = 5;
+  bump(left, right);
+  assert.ok(right.x - left.x >= standard.width && right.vx > left.vx);
+  assert.ok(Math.abs(left.vx + right.vx - 5) < 1e-8);
+  console.log("CPU drive, contact and verdict passed");
+}
+
+function wallHit(vx, mass = 140, durability = 100) {
+  const r = new Race({ ...standard, mass, durability });
+  r.s = 5;
+  r.x = r.tuning.edge;
+  r.v = 30;
+  r.vx = vx;
+  r.step(1 / 120, 0, false);
+  return r.lastDamage;
+}
+assert.equal(wallHit(1), 0);
+assert.ok(wallHit(20) > wallHit(10) * 3);
+assert.ok(wallHit(10, 180) > wallHit(10));
+assert.ok(wallHit(10, 140, 160) < wallHit(10));
+const rear = new Race(),
+  front = new Race();
+front.s = 2.9;
+rear.v = 30;
+front.v = 10;
+bump(rear, front);
+assert.ok(rear.lastDamage > 0 && rear.lastDamage === front.lastDamage);
+const trials = ["Easy", "Normal", "Hard"].map((level) => {
+  const cpu = new Race(),
+    other = new Race();
+  cpu.x = 2.15;
+  while (!cpu.gameOver && !cpu.result && cpu.time < 160)
+    driveCPU(cpu, other, level);
+  assert.ok(cpu.result);
+  return { level, time: cpu.time, total: cpu.result.total };
+});
+console.table(trials);
+assert.ok(
+  trials[0].total < trials[1].total && trials[1].total < trials[2].total,
+);
+
+function dnf(progress, time) {
+  const r = new Race();
+  r.s = length * progress;
+  r.time = time;
+  r.wheelCount = 1;
+  r.body = 0;
+  r.distancePoints = 850;
+  r.stuntPoints = 1050;
+  r.collide(16000, 1, "wall");
+  return r;
+}
+function complete(wheels) {
+  const r = new Race();
+  r.s = length - 0.001;
+  r.v = 20;
+  r.time = 80;
+  r.body = wheels === 4 ? 60 : 0;
+  r.wheelCount = wheels;
+  r.distancePoints = 320;
+  r.stuntPoints = 350;
+  r.step(1 / 120, 0, false);
+  return r;
+}
+const wreck = dnf(0.95, 70),
+  finisher = complete(4),
+  survivor = complete(1);
+assert.equal(wreck.result.total, 18993);
+assert.equal(finisher.result.total, 15470);
+assert.equal(verdict(wreck, finisher), "YOU WIN");
+assert.equal(verdict(dnf(0.5, 40), finisher), "CPU WINS");
+assert.equal(verdict(dnf(0.5, 40), dnf(0.6, 65)), "YOU WIN");
+assert.equal(survivor.result.wheelPoints, 900);
+assert.equal(survivor.result.lastWheelPoints, 2000);
+assert.equal(survivor.result.finishPoints, 1500);
+assert.equal(survivor.result.destructionPoints, 0);
+assert.equal(survivor.result.total, 19570);
+console.log("DNF scoring and last-wheel finish passed");

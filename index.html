@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="UTF-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"
+  />
+  <link rel="icon" href="data:," /><title>Last Wheel Standing</title>
+  <link rel="stylesheet" href="/style.css" />
+  <body>
+    <header>
+      <div id="logo">Last Wheel <em>Standing</em></div>
+      <div id="route">
+        <span>START</span><b id="remaining"></b><span>FINISH ⚑</span>
+        <div class="track"><div id="progress"></div></div>
+      </div>
+      <div id="clock">00:00.00</div>
+    </header>
+    <aside id="fans">
+      <div id="crowd"></div>
+      <div id="duel" hidden></div>
+      <div id="cheer"></div>
+    </aside>
+    <div id="impact"></div>
+    <div id="grade"></div>
+    <div id="notice"></div>
+    <div id="damage" hidden></div>
+    <footer>
+      <div id="speed"><strong>0</strong> km/h</div>
+      <div id="meters">
+        <label>WHEELS <span id="wheels">4 / 4</span></label
+        ><label>BRAKE <span id="brake"></span></label>
+        <div class="bar"><div></div></div>
+        <label>BODY <span id="body"></span></label>
+        <div class="bar"><div></div></div>
+      </div>
+    </footer>
+    <section id="menu">
+      <div id="result" hidden></div>
+      <div class="modeRow">
+        <button
+          id="mode"
+          aria-pressed="true"
+          title="Switch between VS CPU and Solo"
+        >
+          VS CPU
+        </button>
+        <div id="difficulty" role="group" aria-label="CPU difficulty"></div>
+      </div>
+      <button id="start" disabled>LOADING…</button>
+      <button id="garage">⚙ Kart Setup</button>
+      <p>
+        <kbd>←</kbd> <kbd>→</kbd> Steer　<kbd>SPACE</kbd> Brake　<kbd>R</kbd>
+        Retry
+      </p>
+      <div id="rotate">Turn your phone sideways for a wider view</div>
+      <small>Line up before the ramp. Straighten the wheels for landing.</small>
+    </section>
+    <div id="touch">
+      <button aria-label="Steer left">◀</button
+      ><button aria-label="Steer right">▶</button
+      ><button aria-label="Brake">BRAKE</button>
+    </div>
+    <button id="pause" aria-label="Pause">Ⅱ</button>
+    <dialog id="paused" aria-label="Race paused">
+      <h2>PAUSED</h2>
+      <button id="resume">RESUME ▶</button>
+      <button id="restart">↻ RESTART</button>
+    </dialog>
+    <button id="reset" aria-label="Retry">↻</button>
+    <dialog id="setup" aria-labelledby="garageTitle">
+      <form>
+        <div class="garageHead">
+          <h2 id="garageTitle">LWS WORKS / Kart Setup</h2>
+          <button type="button" id="cancel" aria-label="Discard changes">
+            ×
+          </button>
+        </div>
+        <div class="workspace">
+          <div id="bench">
+            <b>07 / SCRAP SPECIAL</b><small>↔ DRAG TO ROTATE</small>
+          </div>
+          <div class="controls"></div>
+        </div>
+        <div id="feedback" aria-live="polite"></div>
+        <div class="actions">
+          <button type="button" id="defaults">Reset defaults</button
+          ><button id="apply">Apply setup</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

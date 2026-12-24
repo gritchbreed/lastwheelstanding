@@ -1,0 +1,68 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 640, height: 360 } });
+  const errors = [];
+  p.on("pageerror", (e) => {
+    console.log(e);
+    errors.push(e);
+  });
+  // Repeated slow wall scrapes no longer destroy a kart. Zigzag at speed.
+  await p.addInitScript(() => {
+    const frame = requestAnimationFrame.bind(window);
+    let t = performance.now(),
+      previous = "";
+    window.requestAnimationFrame = (cb) =>
+      frame(() => {
+        const clock = document.querySelector("#clock")?.textContent;
+        if (
+          clock &&
+          previous !== clock &&
+          document.body.classList.contains("play")
+        ) {
+          previous = clock;
+          const [m, s] = clock.split(":").map(Number);
+          const i = Math.round((60 * m + s) * 10);
+          const left = Math.floor(i / 12) % 2 === 0;
+          for (const code of ["ArrowLeft", "ArrowRight"])
+            dispatchEvent(
+              new KeyboardEvent(
+                (code === "ArrowLeft") === left ? "keydown" : "keyup",
+                { code },
+              ),
+            );
+        }
+        cb((t += 101));
+      });
+  });
+  await p.goto(pathToFileURL("LastWheelStanding.html").href);
+  await p.click("#mode");
+  await p.click("#start");
+
+  await p.waitForFunction(
+    () => document.querySelector("#wheels").textContent === "3 / 4",
+    null,
+    { timeout: 90000 },
+  );
+  await p.screenshot({ path: "test-output/wreck.jpg" });
+  await p.waitForSelector("#result:visible", { timeout: 60000 });
+
+  await p.waitForTimeout(850);
+  await p.screenshot({ path: "test-output/over.jpg" });
+  assert.match(await p.innerText("#result"), /GAME OVER/);
+  assert.equal(await p.innerText("#wheels"), "0 / 4");
+  await p.click("#start");
+  await p.waitForFunction(
+    () => document.querySelector("#wheels").textContent === "4 / 4",
+  );
+  assert.equal(await p.innerText("#body"), "100%");
+  assert.deepEqual(errors, []);
+  console.log("Wheel loss, game over and restart passed");
+} finally {
+  await browser.close();
+}

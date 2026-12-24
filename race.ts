@@ -1,0 +1,932 @@
+export const length = 2020;
+// Calibrated for the standard kart slowing to 58 km/h at each tight bend.
+const brakeWearMultiplier = 1.7;
+// Distance and downhill grade (positive downhill). Blend each change with
+// a cosine and integrate it so road height and acceleration stay continuous.
+const profile = [
+  [0, 0.22],
+  [42, 0.22],
+  [89, 0.52],
+  [126, 0.14],
+  [150, 0.22],
+  [206, 0.22],
+  [240, -0.1],
+  [276, 0.16],
+  [316, 0.7],
+  [346, 0.7],
+  [389, 0.1],
+  [430, 0.22],
+  [510, 0.22],
+  [550, 0.05],
+  [593, 0.42],
+  [640, 0.07],
+  [694, 0.14],
+  [735, 0.55],
+  [763, 0.22],
+  [812, 0.22],
+  [852, 0.14],
+  [903, 0.36],
+  [950, 0.22],
+  [1010, 0.22],
+  [1050, 0.1],
+  [1102, 0.82],
+  [1140, 0.82],
+  [1190, -0.14],
+  [1215, -0.14],
+  [1260, 0.22],
+  [1325, 0.22],
+  [1375, 0.48],
+  [1420, 0.05],
+  [1460, 0.74],
+  [1500, 0.74],
+  [1550, 0.22],
+  [1610, 0.22],
+  [1650, -0.12],
+  [1700, 0.25],
+  [1750, 0.62],
+  [1800, 0.22],
+  [1850, 0.22],
+  [1900, 0.04],
+  [1950, 0.78],
+  [1975, 0.78],
+  [2020, 0.18],
+];
+const grades: number[] = [],
+  heights = [0];
+let section = 0;
+for (let s = 0; s <= length + 150; s++) {
+  while (section < profile.length - 2 && s > profile[section + 1][0]) section++;
+  const [start, a] = profile[section],
+    [end, b] = profile[section + 1];
+  grades[s] =
+    a +
+    (b - a) *
+      0.5 *
+      (1 - Math.cos(Math.PI * Math.min(1, (s - start) / (end - start))));
+  if (s) heights[s] = heights[s - 1] - (grades[s - 1] + grades[s]) / 2;
+}
+function sample(values: number[], s: number) {
+  const k = Math.floor(s);
+  return values[k] + (values[k + 1] - values[k]) * (s - k);
+}
+export const grade = (s: number) => (s < 0 ? 0.22 : sample(grades, s));
+export const elevation = (s: number) =>
+  s < 0 ? -s * 0.22 : sample(heights, s);
+export const ramps = [170, 465, 779, 965, 1280, 1560, 1810];
+export const rampSide = (r: number) => (ramps.indexOf(r) % 2 === 0 ? -1 : 1);
+export const walls = [365, 840, 1150, 1480, 1940];
+const singles = [
+  [115, -3],
+  [253, 2],
+  [329, -2],
+  [430, 4],
+  [556, -3],
+  [630, 2.7],
+  [717, 3],
+  [891, -2],
+  [940, 3],
+  [1055, -3],
+  [1093, 2],
+  [1175, -3],
+  [1232, 3],
+  [1340, -3],
+  [1390, 3],
+  [1515, -3],
+  [1620, 3],
+  [1710, -3],
+  [1770, 3],
+  [1860, -3],
+  [1990, 3],
+];
+
+// A wall spans both shoulders. Only the lower row is struck directly.
+export const obstacles = [
+  ...singles,
+  ...walls.flatMap((s) =>
+    Array.from({ length: 7 }, (_, i) => [s, (i - 3) * 2.03]),
+  ),
+];
+export const boxes = obstacles.flatMap(([s, x], index) =>
+  Array.from({ length: walls.includes(s) ? 2 : 1 }, (_, level) => ({
+    s,
+    x,
+    level,
+    index,
+  })),
+);
+// Each bend reverses the road's heading gradually over a fixed distance.
+export const turns = [
+  125, 274, 405, 551, 690, 889, 1040, 1200, 1370, 1530, 1690, 1875,
+];
+export const limit = 58;
+export function center(s: number) {
+  let x = 0;
+  for (const [i, t] of turns.entries()) {
+    const d = s - t;
+    if (d < -14) break;
+    const a = Math.min(14, d);
+    x +=
+      (i % 2 ? -1 : 1) *
+      0.52 *
+      (a +
+        14 -
+        (Math.cos((a * Math.PI) / 28) * 28) / Math.PI +
+        2 * Math.max(0, d - 14));
+  }
+  const u = Math.max(0, Math.min(44, s - 22));
+  return x - 0.52 * ((u * u) / 88 + Math.max(0, s - 66));
+}
+export const heading = (s: number) => center(s + 0.5) - center(s - 0.5);
+export function ground(s: number, side = 0) {
+  for (const r of ramps)
+    if (side === rampSide(r) && s >= r - 9 && s <= r)
+      return (s - r + 9) * 0.245;
+  return s > 570 && s < 610
+    ? 0.035 * (1 - Math.cos(((s - 570) * Math.PI) / 4))
+    : 0;
+}
+
+// Lengths in metres, total mass in kg, front axle load in percent.
+// Coefficients scale the original arcade handling around this reference kart.
+export const standard = Object.freeze({
+  wheelbase: 2.12,
+  track: 2.38,
+  mass: 140,
+  durability: 100,
+  length: 3.1,
+  width: 2.7,
+  front: 50,
+  height: 0.72,
+  diameter: 0.9,
+  tireWidth: 0.24,
+  grip: 100,
+  lock: 28,
+  braking: 100,
+  spring: 100,
+  damping: 100,
+});
+export type Spec = { -readonly [K in keyof typeof standard]: number };
+export function dynamics(p: Spec) {
+  const massRatio = standard.mass / p.mass;
+  const roll = ((p.height / standard.height) * standard.track) / p.track;
+  const radius = p.diameter / 2;
+  const balance = p.front / 50;
+  const steer =
+    (((standard.wheelbase / p.wheelbase) * Math.tan((p.lock * Math.PI) / 180)) /
+      Math.tan((standard.lock * Math.PI) / 180)) *
+    Math.sqrt(balance);
+  const grip =
+    ((p.grip / 100) * Math.pow(p.tireWidth / standard.tireWidth, 0.27)) /
+    Math.max(1, roll * 0.86);
+  const yaw =
+    (massRatio * (standard.length ** 2 + standard.width ** 2)) /
+    (p.length ** 2 + p.width ** 2);
+  const brake = Math.min(
+    1.35 * grip,
+    ((p.braking / 100) * massRatio * standard.diameter) / p.diameter,
+  );
+  return {
+    massRatio,
+    roll,
+    radius,
+    balance,
+    steer,
+    grip,
+    yaw,
+    brake,
+    drag: (0.00265 * massRatio * p.width) / standard.width,
+    spring: (p.spring / 100) * massRatio,
+    damping: (p.damping / 100) * massRatio,
+    edge: 6.65 + (standard.width - p.width) / 2,
+    target: Math.round(limit * Math.sqrt(grip)),
+  };
+}
+export const cushionAt = length + 32;
+const restitution = 0.36;
+export class Race {
+  distancePoints = 0;
+  stuntPoints = 0;
+  debrisPoints = 0;
+  rolls = 0;
+  get damagePoints() {
+    return Math.round((100 - this.body) * 20);
+  }
+  get wheelPoints() {
+    return (4 - this.wheelCount) * 300;
+  }
+  get crowd() {
+    return (
+      this.distancePoints +
+      this.stuntPoints +
+      this.debrisPoints +
+      this.damagePoints +
+      this.wheelPoints
+    );
+  }
+  cheerAt = -10;
+  cheerText = "";
+  private cheer(label: string, points: number) {
+    this.cheerAt = this.time;
+    this.cheerText = label + " +" + points;
+  }
+  result: ReturnType<Race["score"]> | null = null;
+  coastTime = 0;
+  impactTime = -1;
+  impactSpeed = 0;
+  stopped = false;
+  private score() {
+    const finished = !this.gameOver;
+    const progress = Math.min(1, Math.max(0, this.s / length));
+    const timePoints =
+      this.time > 0 ? Math.round((1_000_000 * progress ** 2) / this.time) : 0;
+    const destructionPoints = finished ? 0 : 1000;
+    const lastWheelPoints = finished && this.wheelCount === 1 ? 2000 : 0;
+    const finishPoints = finished ? 1500 : 0;
+    const crowd =
+      this.crowd + destructionPoints + lastWheelPoints + finishPoints;
+    return Object.freeze({
+      finished,
+      progress,
+      time: this.time,
+      timePoints,
+      distancePoints: this.distancePoints,
+      stuntPoints: this.stuntPoints,
+      debrisPoints: this.debrisPoints,
+      damagePoints: this.damagePoints,
+      wheelPoints: this.wheelPoints,
+      destructionPoints,
+      lastWheelPoints,
+      finishPoints,
+      crowd,
+      total: timePoints + crowd,
+    });
+  }
+  // Runout is a separate phase. No input, wear or scoring beyond the stripe.
+  coast(dt: number) {
+    if (!this.result?.finished || this.stopped) return;
+    this.coastTime += dt;
+    this.suspension(dt, true);
+    this.x += this.vx * dt;
+    this.vx += (-6 * this.x - 5 * this.vx) * dt;
+    this.x = Math.min(6, Math.max(-6, this.x));
+    this.roll =
+      Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
+    this.steering *= Math.exp(-dt * 6);
+    this.leanIntoTurn(dt, 0);
+    this.y = Math.max(0, this.y - dt * 3);
+    const limit = cushionAt - this.spec.length / 2;
+    if (this.impactTime < 0) {
+      this.v = Math.max(0, this.v - 6 * dt);
+      this.s += this.v * dt;
+      this.spin += (this.v * dt) / this.tuning.radius;
+      if (this.s >= limit) {
+        this.impactTime = this.coastTime;
+        this.impactSpeed = this.v;
+        this.pitchRate = -this.v * 0.15;
+        this.shock = -this.v * 0.11;
+        this.v = 0;
+        this.event("POOF!", 0);
+      } else if (!this.v || this.coastTime > 3.6) {
+        this.v = 0;
+        this.stopped = true;
+      }
+    }
+    if (this.impactTime >= 0) {
+      const t = this.coastTime - this.impactTime;
+      this.s =
+        limit +
+        Math.min(1.15, this.impactSpeed * 0.045) *
+          Math.sin(t * 12) *
+          Math.exp(-4 * t);
+      if (t >= 1) {
+        this.s = limit;
+        this.stopped = true;
+      }
+    }
+  }
+  private lastRollS = -100;
+
+  readonly spec: Readonly<Spec>;
+  readonly tuning: ReturnType<typeof dynamics>;
+  constructor(spec: Spec = standard) {
+    this.spec = Object.freeze({ ...spec });
+    this.tuning = dynamics(this.spec);
+  }
+
+  s = 0;
+  x = 0;
+  v = 0;
+  vx = 0;
+  y = 0;
+  vy = 0;
+  time = 0;
+  brake = 100;
+  body = 100;
+  roll = 0;
+  cool = 0;
+  air = 0;
+  bestJump = 0;
+  steering = 0;
+  driverLean = 0;
+  private leanRate = 0;
+  private leanIntoTurn(dt: number, lateralForcePerKg: number) {
+    const target =
+      0.48 * Math.tanh(lateralForcePerKg / 14) * Math.min(1, this.v / 10);
+    this.leanRate +=
+      dt * (145 * (target - this.driverLean) - 19 * this.leanRate);
+    this.driverLean += dt * this.leanRate;
+  }
+  load = 0;
+  compression = 0;
+  shock = 0;
+  pitch = 0;
+  pitchRate = 0;
+  bank = 0;
+  bankRate = 0;
+  skid = 0;
+  yawRate = 0;
+  recovery = 0;
+  rebound = false;
+  // Resolve the landing impulse in road coordinates. The first axle to
+  // touch compresses the suspension and the angled tires kick sideways.
+  private land() {
+    const impact = Math.min(14, Math.max(0, -this.vy));
+    const slip = Math.tanh(this.vx / 6 + this.steering * 0.85 + this.bank * 2);
+    this.shock = -Math.min(3.8, impact * 0.36);
+    this.pitchRate +=
+      (impact * 0.38 * this.tuning.balance * standard.wheelbase) /
+      this.spec.wheelbase;
+    this.bankRate -= impact * slip * 0.31 * this.tuning.roll;
+    this.yawRate += impact * slip * 0.215 * this.tuning.yaw;
+    this.vx += impact * slip * 0.39;
+    if (this.body > 0)
+      this.v *= 1 - Math.min(0.16, impact * (0.002 + 0.011 * slip ** 2));
+    this.recovery = Math.min(1, impact * (0.055 + 0.055 * Math.abs(slip)));
+    this.vy =
+      impact *
+      0.22 *
+      Math.min(1.55, Math.sqrt(this.tuning.spring) / this.tuning.damping);
+    this.rebound = true;
+  }
+  private suspension(dt: number, down: boolean) {
+    this.recovery = Math.max(0, this.recovery - dt * 1.55);
+    this.shock +=
+      dt *
+      (-215 * this.tuning.spring * this.compression -
+        10 * this.tuning.damping * this.shock);
+    this.compression += this.shock * dt;
+    const airborne = !down && !this.rebound;
+    const lean = airborne ? this.steering * 0.14 * this.tuning.roll : 0;
+    this.bankRate += dt * ((lean - this.bank) * 84 - 7 * this.bankRate);
+    this.bank += dt * this.bankRate;
+    this.pitchRate += dt * (-127 * this.pitch - 8 * this.pitchRate);
+    this.pitch += dt * this.pitchRate;
+    this.yawRate += dt * (-48 * this.skid - 5.8 * this.yawRate);
+    this.skid += dt * this.yawRate;
+  }
+  spin = 0;
+  collisions = 0;
+  peak = 0;
+  // Wheel order matches the renderer: front left/right, rear left/right.
+  wheels = [-1, 1, -1, 1].map((side, i) => ({
+    side,
+    front: i < 2,
+    attached: true,
+    h: 0,
+    x: 0,
+    z: 0,
+    gap: 0,
+    normal: 0,
+    ramp: false,
+  }));
+  grounded = true;
+  tilt = 0;
+  tiltSpeed = 0;
+  incline = 0;
+  inclineSpeed = 0;
+  lastDamage = 0;
+  lastEnergy = 0;
+  damageAt = -10;
+  landings = 0;
+  private launched = false;
+  private lifted = 0;
+  private liftedSide = 0;
+  wheelCount = 4;
+  get gameOver() {
+    return this.wheelCount === 0;
+  }
+  wheelLost = (_i: number) => {};
+  lastWheelAt = -10;
+  pull = 0;
+  // Joules above the absorption budget reach the frame. Transfer and
+  // load concentration are gameplay approximations, not material constants.
+  private impact(
+    energy: number,
+    absorption: number,
+    transfer: number,
+    weights: number[],
+  ) {
+    this.lastEnergy = energy;
+    const amount = (Math.max(0, energy - absorption) * transfer) / 280;
+    this.lastDamage = 0;
+    if (amount <= 0 || this.gameOver) return;
+    const before = this.body;
+    this.body = Math.max(0, before - (amount * 100) / this.spec.durability);
+    this.lastDamage = before - this.body;
+    this.damageAt = this.time;
+    // A broken frame sheds one wheel at a time, prioritising the loaded corner.
+    if (
+      !this.body &&
+      (before > 0 || amount >= 7) &&
+      this.time - this.lastWheelAt > 0.55
+    ) {
+      let index = -1;
+      this.wheels.forEach((w, i) => {
+        if (w.attached && (index < 0 || weights[i] > weights[index])) index = i;
+      });
+      const w = this.wheels[index];
+      w.attached = false;
+      this.wheelCount--;
+      this.lastWheelAt = this.time;
+      this.pull = w.side;
+      this.vx += w.side * 3;
+      this.yawRate += w.side * 2.4;
+      if (this.gameOver) this.result = this.score();
+      else this.cheer("WHEEL LOST", 300);
+      this.wheelLost(index);
+      this.shock = -3;
+    }
+  }
+  private vertical(dt: number) {
+    const p = this.spec;
+    const slope = grade(this.s);
+    const dir = heading(this.s);
+    const yaw =
+      Math.atan2(dir + this.vx / Math.max(10, this.v), Math.hypot(1, slope)) +
+      this.skid;
+    const cos = Math.cos(yaw),
+      sin = Math.sin(yaw);
+    const half = p.track / 2;
+    // Inertia per unit mass about the longitudinal and lateral axes.
+    const ix = half ** 2 * 0.76 + p.height ** 2 * 0.6;
+    const iz = p.wheelbase ** 2 * 0.21 + p.height ** 2 * 0.6;
+    if (this.launched) {
+      if (Math.abs(this.tilt) > this.lifted) {
+        this.lifted = Math.abs(this.tilt);
+        this.liftedSide = Math.sign(this.tilt);
+      }
+    }
+    // Vertical velocity is relative to the road during a jump.
+    if (!this.grounded)
+      this.vy += this.v * (slope - grade(this.s - this.v * dt));
+    this.vy -= 20 * dt;
+    this.y += this.vy * dt;
+    this.tilt += this.tiltSpeed * dt;
+    this.incline += this.inclineSpeed * dt;
+    const incoming = this.vy,
+      omega = this.tiltSpeed,
+      pitchSpeed = this.inclineSpeed;
+    let deepest = 0;
+    for (const w of this.wheels) {
+      w.x = w.side * half;
+      w.z = (w.front ? 1 - p.front / 100 : -p.front / 100) * p.wheelbase;
+      const ahead = ((w.front ? 1 : -1) * p.wheelbase) / 2;
+      const station = this.s + (ahead * cos - w.x * sin) / Math.hypot(1, slope);
+      const lateral =
+        this.x + center(this.s) - center(station) + w.x * cos + ahead * sin;
+      const r = ramps.find((r) => station >= r - 9 && station <= r);
+      const base = this.y + w.x * this.tilt + w.z * this.incline;
+      const rise = r === undefined ? 0 : ground(station, rampSide(r));
+      const overlap =
+        r === undefined
+          ? 0
+          : Math.max(
+              0,
+              Math.min(1, 0.5 + (lateral * rampSide(r)) / p.tireWidth),
+            );
+      // Do not teleport a low wheel onto the tall vertical side of a ramp.
+      w.ramp = overlap > 0 && (w.ramp || rise < base + 0.23);
+      w.h = w.ramp ? rise * overlap : ground(station);
+      // With the tire gone the stub axle scrapes the road lower down.
+      w.gap = base - w.h + (w.attached ? 0 : this.tuning.radius * 0.65);
+      w.normal = w.ramp ? 0.245 * this.v * overlap : 0;
+      deepest = Math.max(deepest, -w.gap);
+    }
+    const contacts = this.wheels.filter((w) => w.gap <= 0.003);
+    this.grounded = contacts.length > 0;
+    if (!this.grounded) {
+      if (!this.rebound) {
+        this.air += this.v * dt;
+        if (this.launched && this.air > 0.5) {
+          this.inclineSpeed +=
+            (-16 * this.incline - 5 * this.inclineSpeed) * dt;
+          this.tiltSpeed += (-8 * this.tilt - 3 * this.tiltSpeed) * dt;
+        }
+      }
+      return;
+    }
+    const onRamp = contacts.some((w) => w.ramp);
+    if (onRamp && !this.launched) {
+      this.launched = true;
+      this.lifted = 0;
+      this.liftedSide = 0;
+    }
+
+    const sideDrop =
+      this.lifted > 0.38 &&
+      Math.abs(this.tilt) < 0.32 &&
+      contacts.some(
+        (w) =>
+          w.x * this.liftedSide > 0 &&
+          -incoming - w.x * omega - w.z * pitchSpeed > 1,
+      );
+    const landing =
+      this.launched && !onRamp && (this.air > 0.5 || sideDrop) && !this.rebound;
+    // Project closing velocities at each contact onto the supporting plane.
+    // The off-centre impulses also change roll and pitch angular velocity.
+    for (let pass = 0; pass < 8; pass++)
+      for (let i = 0; i < contacts.length; i++) {
+        const w = contacts[pass % 2 ? contacts.length - 1 - i : i];
+        const closing =
+          w.normal - this.vy - w.x * this.tiltSpeed - w.z * this.inclineSpeed;
+        if (closing <= 0) continue;
+        const impulse = closing / (1 + (w.x * w.x) / ix + (w.z * w.z) / iz);
+        this.vy += impulse;
+        this.tiltSpeed += (impulse * w.x) / ix;
+        this.inclineSpeed += (impulse * w.z) / iz;
+      }
+    this.y += deepest;
+    if (landing) {
+      this.launched = false;
+      this.landings++;
+      const approach = Math.max(0, -incoming);
+      const scrub = 0.5 * p.mass * 0.07 * this.vx ** 2;
+      const energy =
+        scrub +
+        0.5 * p.mass * (approach ** 2 + ix * omega ** 2 + iz * pitchSpeed ** 2);
+      const share = this.wheels.map(
+        (w) =>
+          Math.max(0, 1 - (w.gap + deepest) / 0.38) *
+          Math.max(0, -incoming - w.x * omega - w.z * pitchSpeed),
+      );
+      const total = share.reduce((a, b) => a + b, 0);
+      const focus =
+        share.reduce((a, b) => a + b * b, 0) / Math.max(0.001, total ** 2);
+      const stiffness = Math.sqrt(p.spring / 100);
+      const protection = 1 + 0.35 * (p.damping / 100 - 1);
+
+      const concentration = 1 + 0.94 * Math.max(0, focus - 0.25);
+      const lateralLoad = 1 + Math.min(1, this.lifted ** 2) * 2.7;
+      // Four equally loaded shocks can absorb more work than a single corner.
+      const effectiveWheels = 1 / Math.max(0.25, focus);
+      const absorbed = (1400 + 1000 * (effectiveWheels - 1)) * protection;
+      const sideImpact =
+        (Math.sin(this.tilt) +
+          this.liftedSide * Math.min(0.85, this.lifted) * 0.75) *
+        approach;
+      if (sideDrop) this.air = 0;
+      const jump = Math.round(this.air * 12);
+      this.distancePoints += jump;
+      if (jump) this.cheer("AIR " + this.air.toFixed(1) + " m", jump);
+      this.impact(
+        energy,
+        absorbed,
+        (stiffness / protection) * concentration * lateralLoad,
+        share,
+      );
+      this.bankRate -= sideImpact * 0.55;
+      this.vx -= sideImpact * 0.58;
+      this.yawRate -= sideImpact * 0.32;
+      this.tiltSpeed = -this.tilt * 4;
+      this.inclineSpeed = -this.incline * 4;
+      this.vy = incoming;
+      this.land();
+      this.bestJump = Math.max(this.bestJump, this.air);
+      this.event(
+        sideDrop ? "SIDE SLAM!" : "JUMP " + this.air.toFixed(1) + " m!",
+        this.body === 0 ? 8 : this.lastDamage > 25 ? 4 : 0,
+      );
+    } else if (!onRamp) {
+      if (this.rebound) this.shock = incoming * 0.37;
+      this.rebound = false;
+      if (contacts.length === 4) {
+        this.tiltSpeed *= 0.4;
+        this.inclineSpeed *= 0.4;
+        if (this.wheelCount === 4 && this.y < 0.004) {
+          this.y = 0;
+          this.tilt = 0;
+          this.incline = 0;
+          this.vy = 0;
+        }
+        this.launched = false;
+      }
+    }
+    this.air = 0;
+  }
+  private nextDebrisHit = { box: 0, tire: 0 };
+  // Rapier resolves the loose body against a kinematic hull. Feed a capped
+  // reaction back into the suspension and the four-wheel contact model.
+  strikeDebris(
+    kind: "box" | "tire",
+    impulse: number,
+    mass: number,
+    offset: number,
+    low: boolean,
+    reward: boolean,
+  ) {
+    const tire = kind === "tire";
+    const speed = Math.min(52, impulse / mass);
+    if (this.result || speed < 3 || this.time < this.nextDebrisHit[kind])
+      return false;
+    this.nextDebrisHit[kind] = this.time + (tire ? 0.32 : 0.22);
+    const side = Math.max(-1, Math.min(1, offset / (this.spec.track / 2)));
+    const kick = Math.min(1, (speed / 32) * Math.sqrt(this.tuning.massRatio));
+    const lift = low && this.grounded;
+    const twist = kick * side * this.tuning.roll;
+    if (this.body > 0)
+      this.v = Math.max(
+        0,
+        this.v -
+          Math.min(
+            this.v * 0.13,
+            (impulse / this.spec.mass) * (tire ? 1.6 : 3),
+          ),
+      );
+    this.vx -= side * kick * (tire ? 3.4 : 1.1);
+    this.yawRate -= side * kick * (tire ? 2.4 : 1.25) * this.tuning.yaw;
+    this.bankRate += twist * (tire ? 4 : 1.7) * (low ? 1 : -1);
+    this.pitchRate += kick * (tire ? 2.3 : 0.9);
+    this.shock = -kick * (tire ? 2 : 1);
+    if (lift) {
+      this.vy = Math.max(this.vy, kick * (tire ? 4.1 : 1.85));
+      this.tiltSpeed += twist * (tire ? 3.2 : 1);
+      this.rebound = true;
+    }
+    const flip = tire && lift && !this.roll && Math.abs(twist) > 0.73;
+    if (flip) this.roll = -Math.sign(side) * Math.PI * 2;
+    if (reward) {
+      const points = tire ? 150 : 75;
+      this.debrisPoints += points;
+      this.cheer(tire ? "TIRE HIT" : "BOX RETURN", points);
+    }
+    const energy = 0.5 * mass * speed ** 2;
+    this.impact(
+      energy,
+      tire ? 120 : 40,
+      tire ? 0.34 : 0.12,
+      this.wheels.map((w) => (w.side === Math.sign(side) ? 2 : 1)),
+    );
+    this.event(
+      flip ? "TIRE FLIP!" : tire ? "TIRE HIT!" : "BOX RETURN!",
+      tire ? 3 : 0,
+    );
+    return true;
+  }
+  hitBox = (_index: number, _offset: number, _speed: number): boolean => true;
+  hits = new Set<number>();
+  event = (msg: string, _pieces: number) => {};
+  collide(energy: number, dir: number, axis: "wall" | "side" | "end") {
+    if (energy <= 450 || this.result) return;
+    const side = axis !== "end";
+    const severe = side && energy * this.tuning.roll > 7000;
+    this.impact(
+      energy,
+      450,
+      0.3,
+      this.wheels.map((w) =>
+        side
+          ? (w.side === dir ? 2 : 0) + (w.front ? 1 : 0)
+          : (w.front ? 1 : -1) === dir
+            ? 2
+            : 0,
+      ),
+    );
+    // Karts exchange momentum in bump(). Only walls add scraping drag.
+    if (axis === "wall" && this.body > 0)
+      this.v *= 1 - Math.min(0.8, energy / 23500);
+    if (this.cool <= 0 || severe) {
+      this.collisions++;
+      this.cool = 0.68;
+      if (severe) this.roll = dir * 2 * Math.PI;
+      this.event(
+        severe ? "BARREL ROLL!" : axis === "wall" ? "CRASH!" : "BUMP!",
+        severe ? 5 : 2,
+      );
+    }
+  }
+  step(dt: number, steer: number, braking: boolean) {
+    if (this.gameOver || this.s >= length) return;
+    this.time += dt;
+    this.cool -= dt;
+    const rolling = this.roll !== 0;
+    this.roll =
+      Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
+    if (rolling && !this.roll && this.s - this.lastRollS > 45) {
+      this.rolls++;
+      this.stuntPoints += 350;
+      this.cheer("BARREL ROLL", 350);
+      this.lastRollS = this.s;
+    }
+    const down = this.grounded;
+    const slope = grade(this.s);
+    // Keep a little assisted roll if the kart stalls on the uphill.
+    const gravity = (21.64 * slope) / Math.hypot(1, slope);
+    const drive = Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
+
+    const shoulder = Math.abs(this.x) > 5.6;
+    if (!(braking && down && this.brake > 0 && this.v === 0))
+      this.v +=
+        dt *
+        ((this.roll && this.body > 0 ? 0 : drive) -
+          this.tuning.drag * this.v ** 2 -
+          (shoulder && down ? 0.32 * this.v : 0));
+    if (braking && down && this.brake > 0 && this.v > 0) {
+      this.brake = Math.max(
+        0,
+        this.brake -
+          dt *
+            brakeWearMultiplier *
+            Math.min(1, this.v / 2) *
+            (1.8 + 0.0058 * this.v ** 2),
+      );
+      this.v = Math.max(
+        0,
+        this.v -
+          dt *
+            this.tuning.brake *
+            (this.brake > 40 ? 19 : 13 + this.brake * 0.15),
+      );
+      if (!this.brake) this.event("BRAKES GONE! Use the shoulder", 4);
+    }
+    const curve = heading(this.s + 0.5) - heading(this.s - 0.5);
+
+    this.peak = Math.max(this.peak, this.v);
+    this.steering += (steer - this.steering) * (1 - Math.exp(-14 * dt));
+    this.load +=
+      (Number(braking && down && this.brake > 0 && this.v > 0) - this.load) *
+      (1 - Math.exp(-10 * dt));
+    this.suspension(dt, down);
+    this.spin +=
+      (dt * this.v * Math.hypot(1, heading(this.s), slope)) /
+      this.tuning.radius;
+    // The road bends underneath the cart. Lateral tire force is finite even at full lock.
+    const demand = curve * this.v ** 2;
+    const grip = down
+      ? this.tuning.grip * (shoulder ? 13 : 24) * (1 - 0.72 * this.recovery)
+      : 0;
+    const fronts =
+      Number(this.wheels[0].attached) + Number(this.wheels[1].attached);
+    const control = this.body ? 1 : 0.17 + 0.18 * fronts;
+    const wobble = this.body
+      ? 0
+      : Math.min(1, this.v / 14) *
+        (this.pull * 6 +
+          Math.sin(this.s * 0.22) * 13 +
+          Math.sin(this.s * 0.54) * 6);
+    const response =
+      wobble +
+      0.65 * demand +
+      control * this.steering * this.tuning.steer * Math.min(29, this.v * 2.8) -
+      this.vx * (this.body ? 3.7 : 1.95) * (2 - this.tuning.balance) +
+      this.skid * this.v * 2;
+    const lateralAcceleration = Math.max(-grip, Math.min(grip, response));
+    this.leanIntoTurn(dt, lateralAcceleration);
+    this.vx += dt * (lateralAcceleration - demand);
+    this.x += this.vx * dt;
+    this.s += this.v * dt;
+    if (this.s >= length) {
+      this.time -= (this.s - length) / Math.max(0.001, this.v);
+      this.s = length;
+      this.result = this.score();
+      return;
+    }
+    this.vertical(dt);
+    if (this.gameOver) return;
+    if (Math.abs(this.x) > this.tuning.edge) {
+      const dir = Math.sign(this.x);
+      this.x = dir * (this.tuning.edge - 0.01);
+
+      // Project the velocity relative to the road onto the wall normal.
+      const incoming = Math.max(0, dir * this.vx);
+      const normalSpeed = incoming / Math.hypot(1, heading(this.s));
+      this.vx = -dir * incoming * restitution;
+      this.collide(
+        0.5 * this.spec.mass * normalSpeed ** 2 * (1 - restitution ** 2),
+        dir,
+        "wall",
+      );
+      if (this.gameOver) return;
+    }
+    obstacles.forEach(([s, x], i) => {
+      if (
+        !this.hits.has(i) &&
+        Math.abs(this.s - s) < this.spec.length / 2 + 0.65 &&
+        Math.abs(this.x - x) < this.spec.width / 2 + 1 &&
+        this.y < 1
+      ) {
+        this.hits.add(i);
+        const offset = x - this.x;
+        if (!this.hitBox(i, offset, this.v)) return;
+        const wall = walls.includes(s);
+        this.v *= 1 - (wall ? 0.018 : 0.11) * this.tuning.massRatio;
+        this.vx -= offset * (wall ? 0.24 : 1.35);
+        this.yawRate -= offset * this.tuning.yaw * (wall ? 0.08 : 0.32);
+        this.shock = -0.8;
+        this.event(wall ? "WALL SMASH!" : "BOX BLAST!", 0);
+      }
+    });
+  }
+}
+
+// CPU uses the same inputs and fixed timestep as a human.
+export const levels = {
+  Easy: { limit: 20, lead: 17, gain: 0.39, look: 38, health: 100 },
+  Normal: { limit: 24, lead: 15, gain: 0.49, look: 52, health: 64 },
+  Hard: { limit: 31, lead: 6, gain: 0.55, look: 60, health: 46 },
+};
+export type Level = keyof typeof levels;
+export function driveCPU(cpu: Race, player: Race, level: Level = "Normal") {
+  const skill = levels[level];
+  if (cpu.gameOver || cpu.result) return;
+  const s = cpu.s;
+  const bendIndex = turns.findIndex((t) => t > s - 14);
+  const bend = turns[bendIndex] ?? Infinity;
+  const ramp = ramps.find((t) => t > s - 10 && t < s + skill.look);
+  const close =
+    !player.result && !player.gameOver && Math.abs(player.s - s) < 8;
+  let target = 1.8 * Math.cos(s / 74);
+  if (close) target = player.x + (cpu.x >= player.x ? 3.4 : -3.4);
+  if (ramp) {
+    const jump =
+      cpu.brake > 0 &&
+      cpu.body > skill.health &&
+      (ramp === 170 || ramp === 965 || ramp === 1560);
+    target = (jump ? 1 : -1) * 3 * rampSide(ramp);
+  }
+  // Aim inside the bend early to leave room for drift at higher entry speeds.
+  if (level === "Hard" && bend - s < 48) target = bendIndex % 2 ? -4 : 4;
+  const steer = Math.max(
+    -1,
+    Math.min(
+      1,
+      (Math.max(-4, Math.min(4, target)) - cpu.x) * skill.gain - cpu.vx * 0.15,
+    ),
+  );
+  const limit = skill.limit;
+  const braking =
+    cpu.v > limit &&
+    bend - s < Math.max(16, (cpu.v ** 2 - limit ** 2) / 26 + skill.lead);
+  cpu.step(1 / 120, steer, braking);
+}
+
+// Resolve the shallow axis of overlap in road coordinates.
+export function bump(a: Race, b: Race) {
+  if (
+    a.gameOver ||
+    b.gameOver ||
+    a.result ||
+    b.result ||
+    Math.abs(a.y - b.y) > 1.45
+  )
+    return;
+  const dx = b.x - a.x,
+    ds = b.s - a.s;
+  const xOverlap = (a.spec.width + b.spec.width) / 2 - Math.abs(dx);
+  const sOverlap = (a.spec.length + b.spec.length) / 2 - Math.abs(ds);
+  if (xOverlap <= 0 || sOverlap <= 0) return;
+  const side = xOverlap < sOverlap;
+  const dir = Math.sign(side ? dx : ds) || 1;
+  const share = b.spec.mass / (a.spec.mass + b.spec.mass);
+  const depth = dir * (side ? xOverlap : sOverlap);
+  const closing = dir * (side ? a.vx - b.vx : a.v - b.v);
+  const impulse = dir * Math.max(0, closing) * (1 + restitution);
+  if (side) {
+    a.x -= depth * share;
+    b.x += depth * (1 - share);
+    a.vx -= impulse * share;
+    b.vx += impulse * (1 - share);
+  } else {
+    a.s = Math.max(0, Math.min(length - 0.0001, a.s - depth * share));
+    b.s = Math.max(0, Math.min(length - 0.0001, b.s + depth * (1 - share)));
+    a.v = Math.max(0, a.v - impulse * share);
+    b.v = Math.max(0, b.v + impulse * (1 - share));
+  }
+  if (closing > 2) {
+    a.yawRate -= impulse * share * 0.16;
+    b.yawRate += impulse * (1 - share) * 0.16;
+    // Lost relative kinetic energy, split by each kart's change of speed.
+    const reducedMass = a.spec.mass * share;
+    const lost = 0.5 * reducedMass * closing ** 2 * (1 - restitution ** 2);
+    const axis = side ? "side" : "end";
+    a.collide(lost * share, dir, axis);
+    b.collide(lost * (1 - share), -dir, axis);
+    if (lost * share <= 450) a.event("BUMP!", 1);
+  }
+}
+
+export function verdict(player: Race, cpu: Race) {
+  if (!player.result || !cpu.result)
+    throw new Error("Both races must be scored");
+  const diff = player.result.total - cpu.result.total;
+  return diff > 0 ? "YOU WIN" : diff < 0 ? "CPU WINS" : "DRAW";
+}
