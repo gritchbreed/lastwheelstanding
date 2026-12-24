@@ -31,13 +31,13 @@ const appFiles = [
   "icon-512.png",
 ];
 mkdirSync("docs", { recursive: true });
-writeFileSync("docs/index.html", hosted);
 for (const file of appFiles) copyFileSync("dist/" + file, "docs/" + file);
 const hash = createHash("sha256").update(hosted).update(read("sw.js"));
 for (const file of appFiles) hash.update(readFileSync("dist/" + file));
-writeFileSync(
-  "docs/sw.js",
-  read("sw.js").replace("__VERSION__", hash.digest("hex").slice(0, 12)),
-);
-writeFileSync("BoxcartRush.html", single);
-writeFileSync("LastWheelStanding.html", single);
+const version = hash.digest("hex").slice(0, 12);
+const stamp = (text) => text.replace('"__VERSION__"', '"' + version + '"');
+// The page and the worker carry the same version so that they can be compared.
+writeFileSync("docs/index.html", stamp(hosted));
+writeFileSync("docs/sw.js", stamp(read("sw.js")));
+writeFileSync("BoxcartRush.html", stamp(single));
+writeFileSync("LastWheelStanding.html", stamp(single));

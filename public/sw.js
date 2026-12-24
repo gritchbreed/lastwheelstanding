@@ -1,6 +1,7 @@
 // standalone.mjs replaces the version with a hash of the published files.
 const prefix = "last-wheel-standing-";
-const cacheName = prefix + "__VERSION__";
+const version = "__VERSION__";
+const cacheName = prefix + version;
 const files = [
   "./",
   "manifest.webmanifest",
@@ -9,17 +10,25 @@ const files = [
   "icon-512.png",
 ];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(cacheName)
-      // Skip the HTTP cache so a new version never stores the old page.
-      .then((cache) =>
-        cache.addAll(files.map((url) => new Request(url, { cache: "reload" }))),
-      )
-      .then(() => self.skipWaiting()),
+async function install() {
+  // Skip the HTTP cache so a new version never stores the old page.
+  const fresh = (url) => new Request(url, { cache: "reload" });
+  // During a release the server may still send the old page. Stop here then,
+  // and the browser tries again at the next update check.
+  const html = await (await fetch(fresh("./"))).text();
+  if (!html.includes('name="version" content="' + version + '"'))
+    throw new Error("The page does not match this version yet");
+  const cache = await caches.open(cacheName);
+  await cache.addAll(files.slice(1).map(fresh));
+  await cache.put(
+    "./",
+    new Response(html, {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    }),
   );
-});
+  await self.skipWaiting();
+}
+self.addEventListener("install", (event) => event.waitUntil(install()));
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
