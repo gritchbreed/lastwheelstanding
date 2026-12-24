@@ -1,3 +1,4 @@
+import { makePaperProps, paperRoad } from "./paper";
 import {
   print,
   timber,
@@ -110,6 +111,30 @@ function sign(
 }
 let seed = 71;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const forest = new T.Group(),
+  cutouts = new T.Group();
+scene.add(forest, cutouts);
+const paperMaterials = makePaperProps();
+const cards = paperMaterials.map(() => [] as T.Matrix4[]);
+const crowds: { mesh: T.InstancedMesh; phase: number }[] = [];
+let scenery = false;
+function card(
+  type: number,
+  s: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  angle: number,
+) {
+  const o = new T.Object3D();
+  o.position.set(center(s) + x, elevation(s) + y, -s);
+  o.scale.set(w, h, 1);
+  o.rotation.y = angle;
+  o.updateMatrix();
+  cards[type].push(o.matrix);
+}
+const props = new Map<T.BufferGeometry, T.BufferGeometry>();
 const batches = new Map<T.BufferGeometry, [T.Matrix4, T.Color][]>();
 function prop(
   c: number,
@@ -127,6 +152,10 @@ function prop(
   m.scale.set(w, h, d);
   m.rotation.z = tilt;
   m.updateMatrix();
+  if (scenery) {
+    if (!props.has(g)) props.set(g, g.clone());
+    g = props.get(g)!;
+  }
   if (!batches.has(g)) batches.set(g, []);
   batches.get(g)!.push([m.matrix, new T.Color(c)]);
 }
@@ -143,10 +172,20 @@ function flush() {
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    (Array.from(props.values()).includes(g) ? forest : scene).add(mesh);
+  });
+  cards.forEach((arr, i) => {
+    if (!arr.length) return;
+    const mesh = new T.InstancedMesh(cardPlane, paperMaterials[i], arr.length);
+    arr.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    if (i) crowds.push({ mesh, phase: crowds.length * 1.37 });
+    else mesh.castShadow = true;
+    cutouts.add(mesh);
+    arr.length = 0;
   });
   batches.clear();
 }
+const cardPlane = new T.PlaneGeometry();
 const verts: number[] = [],
   cols: number[] = [];
 function strip(
@@ -247,10 +286,13 @@ for (let s = -16; s < length + 100; s++) {
           -d * direction * 0.61,
         );
     }
+    scenery = true;
     if (s % 4 === 0) {
       const t = 10 + rand() * 10;
       prop(0x75432c, s, t * side, 1, 0.5, 3, 0.5);
       const size = 1.3 + rand() * 2;
+      for (const yaw of [-0.65, 0.92])
+        card(0, s, t * side, size * 1.58, size * 2.55, size * 3.7, yaw);
       prop(
         rand() > 0.5 ? 0x1b6256 : 0x22715a,
         s,
@@ -286,6 +328,16 @@ for (let s = -16; s < length + 100; s++) {
       const px = side * (8.5 + row * 0.85 + rand() * 0.45),
         h = rand() * 0.35 + row * 0.28,
         c = colors[Math.floor(rand() * 6)];
+      if ((s + row) % 2 === 0)
+        card(
+          1 + (Math.abs(s + row) % 3),
+          s,
+          px,
+          1.08 + h,
+          1.38,
+          2.07,
+          -side * 0.92,
+        );
       prop(ink, s, px, 0.4, 0.42, 0.85, 0.32);
       prop(c, s, px, 1 + h, 0.55, 0.75, 0.4);
       prop(
@@ -312,6 +364,7 @@ for (let s = -16; s < length + 100; s++) {
           -d * (0.18 + rand() * 1.6),
         );
     }
+    scenery = false;
     if (s % 14 === 0) {
       prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
       prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
@@ -496,6 +549,19 @@ const road = new T.Mesh(
 );
 road.receiveShadow = true;
 scene.add(road);
+const kraft = paperRoad();
+export function dressCourse(paper: boolean) {
+  forest.visible = !paper;
+  cutouts.visible = paper;
+  road.material.map = paper ? kraft : texture;
+  road.material.color.set(paper ? 0xaddfee : 0xffffff);
+}
+export function cheerFans(time: number, crowd: number, pulse: number) {
+  if (!cutouts.visible) return;
+  const height = 0.035 + 0.14 * Math.min(1, crowd / 3000) + 0.35 * pulse;
+  for (const { mesh, phase } of crowds)
+    mesh.position.y = height * Math.abs(Math.sin(time * 7 + phase));
+}
 
 export const crates = boxes.map(({ s, x, level }) => {
   const g = new T.Group();
@@ -950,4 +1016,3 @@ export function makeRival() {
     scratches: get(scratches),
   };
 }
-

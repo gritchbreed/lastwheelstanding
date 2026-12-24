@@ -1,3 +1,4 @@
+import { artDirection } from "./art";
 import { workshop } from "./workshop";
 import { burst, resetFx, updateFx } from "./effects";
 import { loadSpec, setup } from "./garage";
@@ -46,6 +47,7 @@ const renderer = new T.WebGLRenderer({ antialias: !touchDevice.matches });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 document.body.append(renderer.domElement);
+const renderGame = artDirection(renderer);
 function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = Math.max(57, Math.min(95, 67 / camera.aspect));
@@ -246,6 +248,7 @@ function finish() {
   playing = false;
   clearInputs();
   document.body.className = "end";
+  $("#menu").append($("#art"));
   $("#menu").hidden = false;
   $("#result").hidden = false;
   const title = cpu
@@ -328,6 +331,7 @@ window.onkeydown = (e) => {
   if (
     garage.open ||
     ((e.target === mode ||
+      (e.target instanceof Node && $("#art").contains(e.target)) ||
       (e.target instanceof Node && choices.contains(e.target))) &&
       ["Enter", "Space"].includes(e.code))
   )
@@ -636,7 +640,7 @@ function draw(dt: number) {
   }
   document.body.classList.toggle("coasting", playing && !!race.result);
   updateFx(dt);
-  renderer.render(scene, camera);
+  renderGame(race);
 }
 let last = performance.now(),
   acc = 0;

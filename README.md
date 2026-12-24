@@ -10,6 +10,19 @@
 
 全長 2,020 m の下り坂でタイムを競います。高速でブレーキを踏むと摩耗が速くなります。残量 40% 以下で制動力が落ち、0% になると修理できません。路肩では減速します。車体が壊れても車輪が残っている間は走れます。
 
+## アートスタイル
+
+スタート画面とリザルトで切り替えられます。初期設定は CARDBOARD です。選択はブラウザに保存され、下のリンクからは指定したスタイルで起動します。車体性能、コース形状、物理演算、得点は共通です。
+
+| スタイル | 表現 |
+| --- | --- |
+| [CLASSIC](https://gritchbreed.github.io/lastwheelstanding/?art=classic) | 従来の 3D 描画。追加の画面処理がない軽量モード |
+| [CARDBOARD](https://gritchbreed.github.io/lastwheelstanding/?art=cardboard) | 紙の山と雲、組み立て式の木、跳ねる紙人形、紙の継ぎ目がある道路 |
+| [COMIC](https://gritchbreed.github.io/lastwheelstanding/?art=comic) | 太い輪郭線、網点、色版のズレと衝突時の白黒表現 |
+| [SKETCH](https://gritchbreed.github.io/lastwheelstanding/?art=sketch) | 方眼紙に色鉛筆と斜線で描いたコース |
+
+新しい 3 スタイルでは、車体が傷むと画面の縁が破れ、ブレーキや車輪を失うとメーターの留め具が緩みます。残り 1 輪になると画面の周辺に赤い集中線が現れます。端末で視差効果の軽減を選択すると、衝撃時のフラッシュと観客の上下動を抑えます。
+
 ## スマートフォンで試す
 
 PC とスマートフォンを同じ Wi-Fi に接続します。PC で npm run build を実行し、node phone.mjs 192.168.1.100 のように PC の LAN 側 IPv4 アドレスを指定します。スマートフォンのブラウザで表示された URL を開きます。ゲーム本体だけをポート 4173 から配信します。同じネットワークの端末からアクセスできるため、信頼できるネットワークで試し、終了時は Ctrl+C で停止します。再ビルド後は配信サーバーを再起動してください。
@@ -40,6 +53,7 @@ Node.js 22.18 で動作確認。依存関係は npm ci で復元します。
 
 - npm run dev で開発サーバーを起動
 - npm run build で型検査後、dist と単体版 LastWheelStanding.html を生成
+- node art-check.mjs で 4 スタイルの切り替えと選択の保存をテスト
 - node check.mjs で単体版の Chrome テストを実行。Chrome のインストールが必要です
 
 race.ts で 120 Hz の走行計算、scene.ts で Three.js のコースと車体、main.ts で操作、表示、Rapier による破片の動きを管理します。コースに沿った座標で車を動かし、横転は衝突の強さに応じて演出しています。
