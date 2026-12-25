@@ -805,34 +805,38 @@ function draw(dt: number) {
               : "HAY! ◀ KEEP LEFT"
             : choosing
               ? "◀ JUMP   /   SLALOM ▶"
-              : playing &&
-                  s > pipe.start - 70 &&
-                  s < pipe.end - 55 &&
-                  !race.loops &&
-                  Math.abs(race.pose.angle) < 0.7
-                ? v * 3.6 > 120
-                  ? "◀ HOLD A TURN TO LOOP ▶"
-                  : "TOO SLOW TO LOOP! STAY LOW"
-                : bank
-                  ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
-                    "　BANK! RIDE HIGH"
-                  : ramp
-                    ? rampSide(ramp) < 0
-                      ? "◀ JUMP   /   BYPASS ▶"
-                      : "◀ BYPASS   /   JUMP ▶"
-                    : obstacles.some(
-                          ([t, , route]) =>
-                            isWall(t) &&
-                            route === race.route &&
-                            t > s &&
-                            t < s + 48,
-                        )
-                      ? "SMASH THROUGH!"
-                      : brake === 0
-                        ? "BRAKES GONE"
-                        : brake < 20
-                          ? "LOW BRAKES"
-                          : "";
+              : playing && !race.loops && Math.abs(race.turned) > 4
+                ? "LET GO, OR HOLD FOR A RISKY 2ND LOOP!"
+                : playing &&
+                    s > pipe.start - 70 &&
+                    s < pipe.end - 105 &&
+                    !race.loops &&
+                    Math.abs(race.pose.angle) < 0.7
+                  ? v * 3.6 > 155
+                    ? "◀ TURN IN AT THE ENTRANCE FOR 2 LOOPS ▶"
+                    : v * 3.6 > 140
+                      ? "◀ HOLD A TURN TO LOOP ▶"
+                      : "TOO SLOW TO LOOP! STAY LOW"
+                  : bank
+                    ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
+                      "　BANK! RIDE HIGH"
+                    : ramp
+                      ? rampSide(ramp) < 0
+                        ? "◀ JUMP   /   BYPASS ▶"
+                        : "◀ BYPASS   /   JUMP ▶"
+                      : obstacles.some(
+                            ([t, , route]) =>
+                              isWall(t) &&
+                              route === race.route &&
+                              t > s &&
+                              t < s + 48,
+                          )
+                        ? "SMASH THROUGH!"
+                        : brake === 0
+                          ? "BRAKES GONE"
+                          : brake < 20
+                            ? "LOW BRAKES"
+                            : "";
   if (playing && choosing && body < 40)
     $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
   if (playing && ramp && body < 40 && !warning && time >= until)

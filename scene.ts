@@ -648,7 +648,7 @@ for (let s = 570; s < 610; s += 0.5)
   for (const side of [-1, 1])
     for (let i = 0; i < 120; i++) {
       const corner = (n: number, edge: number) => {
-        const s = pipe.start + 24 + n * 0.5;
+        const s = pipe.start + 20 + n * 0.62;
         const { across, up, angle } = curl(
           s,
           side * ((n / 120) * 2 * Math.PI * pipe.radius + edge * 0.16),

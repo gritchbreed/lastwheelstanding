@@ -1,7 +1,7 @@
 // The fork adds 280 m in the middle of the course. Positions after it are
 // written as on the original 2020 m course and moved by later(). The pipe adds
-// another 150 m after the last steep slope.
-const later = (s: number) => s + (s > 1975 ? 430 : s > 1010 ? 280 : 0);
+// another 200 m after the last steep slope.
+const later = (s: number) => s + (s > 1975 ? 480 : s > 1010 ? 280 : 0);
 export const length = later(2020);
 // Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
 // runs out of brakes at about 60% of the course.
@@ -64,7 +64,7 @@ const profile = [
   ].map(([s, g]) => [later(s), g]),
   // The pipe keeps one grade, so speed alone decides who gets round.
   [2280, 0.22],
-  [2414, 0.22],
+  [2464, 0.22],
   [length, 0.18],
 ];
 const grades: number[] = [],
@@ -236,7 +236,7 @@ export const crossSlope = (s: number, x: number) =>
   rise(s, x + 0.5) - rise(s, x - 0.5);
 // The road curls up into a closed pipe and flattens out again at the far end.
 // Across it, x is measured along the surface, so it runs right round the wall.
-export const pipe = { start: 2282, end: 2412, mouth: 16, radius: 5.5 };
+export const pipe = { start: 2282, end: 2462, mouth: 16, radius: 5.5 };
 // Share of the full curvature, from 0 on the flat road to 1 inside the pipe.
 export const pipeAt = (s: number) =>
   ease(Math.min(s - pipe.start, pipe.end - s) / pipe.mouth);
@@ -361,12 +361,17 @@ export function dynamics(p: Spec) {
     target: Math.round(limit * Math.sqrt(grip)),
   };
 }
-const loopPoints = 500;
-// Sliding tires waste some of the speed spent on going round the pipe.
-// The standard kart gets round from about 120 km/h. climbSpeed, in m/s, is where
+// A second loop pays more, because failing it wrecks the kart.
+const loopPoints = [500, 1000];
+// Sliding tires waste some of the speed spent on going round the pipe. The
+// standard kart gets round once from about 140 km/h, and twice from about
+// 155 km/h if it turns in right at the entrance. climbSpeed, in m/s, is where
 // its steering is as strong in the pipe as on the road.
-const climbCost = 1.2;
-const climbSpeed = 27;
+const climbCost = 1.65;
+const climbSpeed = 32;
+// Hot tires slide more on the second lap. A kart that is too slow for it drops
+// from the ceiling instead of getting round.
+const secondLap = { cost: 2, speed: 1.3 };
 // Speeds at which one side on a ramp turns the standard kart over: 133 km/h is
 // enough to land on the roof and 142 km/h to roll all the way round. Karts pass
 // most ramps at about 130 km/h, so a roll takes a fast run.
@@ -482,7 +487,7 @@ export class Race {
 
   loops = 0;
   // Angle travelled round the pipe since entering it or falling off its wall.
-  private turned = 0;
+  turned = 0;
   // Lean left over from a fall, which settles onto the surface.
   private settle = 0;
   private airTime = 0;
@@ -568,6 +573,14 @@ export class Race {
     if (into < 3 && Math.abs(off) < 0.6) return;
     this.vx *= 0.5;
     this.turned = 0;
+    // Damage earns points, so a failed second lap must cost the first one.
+    // Take it before the impact, which can end the race and fix the score.
+    if (this.loops === 1) {
+      this.loops = 0;
+      this.stuntPoints -= loopPoints[0];
+      this.cheerAt = this.time;
+      this.cheerText = "LOOP LOST -" + loopPoints[0];
+    }
     // Too far over to land on the wheels.
     if (Math.abs(off) > 2) {
       this.roof = true;
@@ -1101,9 +1114,11 @@ export class Race {
     if (Math.abs(this.turned) >= 2 * Math.PI) {
       this.turned -= Math.sign(this.turned) * 2 * Math.PI;
       this.loops++;
-      this.stuntPoints += loopPoints;
-      this.cheer("PIPE LOOP", loopPoints);
-      this.event("PIPE LOOP!", 0);
+      const points = loopPoints[Math.min(this.loops, loopPoints.length) - 1];
+      const label = this.loops > 1 ? "DOUBLE LOOP" : "PIPE LOOP";
+      this.stuntPoints += points;
+      this.cheer(label, points);
+      this.event(label + "!", 0);
     }
     if (closed && Math.abs(this.x) > half)
       this.x -= Math.sign(this.x) * 2 * half;
@@ -1226,6 +1241,8 @@ export class Race {
         (shoulder && !tilted ? 13 : 24) *
         pressed *
         Math.max(0, hold) *
+        // Straight wheels grip better, so letting go after a loop is safe.
+        (1 + piped * (Math.abs(this.steering) < 0.3 ? 2 : 0)) *
         (1 - 0.72 * this.recovery)
       : this.roof && this.grounded
         ? 5
@@ -1246,10 +1263,17 @@ export class Race {
     const follow =
       0.65 * (this.assist ? 1 : Math.min(1, Math.abs(tilted) / 0.3));
     // Holding the turn, the kart settles on a spiral instead of going sideways.
-    const outward = this.steering * this.vx > 0.05;
+    const outward = this.steering * Math.sign(this.vx) > 0.3;
+    // Past the ceiling on the first lap, a kart that lets go still rolls down
+    // the other side and only then settles at the bottom.
+    const coasting = !this.loops && Math.abs(this.turned) > Math.PI;
     const steep = Math.min(
       1,
-      Math.max(0, Math.abs(this.vx) / Math.max(1, this.v) - 0.45) / 0.35,
+      Math.max(
+        0,
+        // Speed allows a tighter spiral.
+        Math.abs(this.vx) / Math.max(1, this.v) - 0.45 * (this.v / 36) ** 0.7,
+      ) / 0.35,
     );
     const response =
       wobble +
@@ -1259,13 +1283,16 @@ export class Race {
         this.tuning.steer *
         Math.min(29, this.v * 2.8) *
         // Speed decides how hard a kart can climb the wall.
-        (1 + piped * ((this.v / climbSpeed) ** 2 - 1)) *
+        (1 +
+          piped *
+            ((this.v / (climbSpeed * (this.loops ? secondLap.speed : 1))) ** 2 -
+              1)) *
         (1 - piped * (outward ? steep : 0)) -
       this.vx *
         (this.body ? 3.7 : 1.95) *
         (2 - this.tuning.balance) *
         // Holding a turn in the pipe keeps the kart going round.
-        (1 - piped * (outward ? 0.85 * (1 - steep) : 0)) +
+        (1 - piped * (outward ? 0.85 * (1 - steep) : coasting ? 0.85 : -1)) +
       this.skid * this.v * 2;
     // The tires push at right angles to the way the kart moves, so in the pipe
     // they trade forward speed for speed round it and never add energy.
@@ -1280,7 +1307,11 @@ export class Race {
       const spent = (lateralAcceleration * this.vx) / Math.max(1, this.v);
       this.v = Math.max(
         0,
-        this.v - dt * piped * spent * (spent > 0 ? climbCost : 1),
+        this.v -
+          dt *
+            piped *
+            spent *
+            (spent > 0 ? climbCost * (this.loops ? secondLap.cost : 1) : 1),
       );
     }
     this.settle *= Math.exp(-6 * dt);
