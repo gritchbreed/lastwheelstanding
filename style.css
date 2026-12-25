@@ -1267,6 +1267,7 @@ body.end #menu {
 
 /* Touch cockpit */
 #pause,
+#camera,
 #rotate {
   display: none;
 }
@@ -1325,7 +1326,8 @@ body.end #menu {
   body.end #fans {
     display: none;
   }
-  body.play #pause {
+  body.play #pause,
+  body.play #camera {
     display: block;
     position: absolute;
     top: var(--mt);
@@ -1338,6 +1340,13 @@ body.end #menu {
     border-radius: 10px;
     font: bold 21px Arial;
   }
+  body.play #camera {
+    left: calc(var(--ml) + 50px);
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  body.coasting #camera,
   body.coasting #pause {
     display: none;
   }
@@ -1357,7 +1366,7 @@ body.end #menu {
   }
   #grade {
     top: var(--mt);
-    left: calc(var(--ml) + 50px);
+    left: calc(var(--ml) + 100px);
     font-size: 11px;
     padding: 5px 7px;
   }

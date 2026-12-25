@@ -150,7 +150,7 @@ function prop(
 // Spectators, for crowd.ts. New ones wait here until their mesh exists.
 export const fans: Fan[] = [];
 let seats: Omit<Fan, "mesh">[] = [];
-function flush() {
+function flush(parent: T.Object3D = scene) {
   batches.forEach((arr, g) => {
     const mesh = new T.InstancedMesh(
       g,
@@ -163,7 +163,7 @@ function flush() {
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    parent.add(mesh);
     if (g === cube) for (const seat of seats) fans.push({ ...seat, mesh });
   });
   seats = [];
@@ -225,25 +225,33 @@ for (let s = -16; s < length + 100; s++) {
       );
   }
   for (const side of [-1, 1]) roadside(s, side);
-  if (s > 6 && s % 72 === 20) {
-    for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
-    for (let i = -14; i <= 14; i++) {
-      const y = 5.25 + i * i * 0.005;
-      prop(ink, s, i * 0.54, y, 0.58, 0.035, 0.045, cube, i * 0.019);
-      prop(
-        [0xffc327, 0xe83c19, 0x007974, white][(i + 14) % 4],
-        s,
-        i * 0.54,
-        y - 0.33,
-        0.245,
-        0.66,
-        0.035,
-        cone,
-        Math.PI + i * 0.019,
-      );
-    }
-  }
   if (s % 80 === 0) flush();
+}
+flush();
+// Keep each overhead span separate so it can be hidden behind the kart.
+export const overhead: { s: number; group: T.Group }[] = [];
+for (let s = 20; s < length + 100; s += 72) {
+  if (s >= fork.start && s < fork.end) continue;
+  const group = new T.Group();
+  scene.add(group);
+  overhead.push({ s, group });
+  for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
+  for (let i = -14; i <= 14; i++) {
+    const y = 5.25 + i * i * 0.005;
+    prop(ink, s, i * 0.54, y, 0.58, 0.035, 0.045, cube, i * 0.019);
+    prop(
+      [0xffc327, 0xe83c19, 0x007974, white][(i + 14) % 4],
+      s,
+      i * 0.54,
+      y - 0.33,
+      0.245,
+      0.66,
+      0.035,
+      cone,
+      Math.PI + i * 0.019,
+    );
+  }
+  flush(group);
 }
 function roadside(s: number, side: number) {
   const x = side * 6.7;
@@ -505,6 +513,7 @@ for (let s = 570; s < 610; s += 0.5)
   );
 {
   const gantry = new T.Group();
+  overhead.push({ s: fork.start, group: gantry });
   gantry.position.set(center(fork.start), elevation(fork.start), -fork.start);
   scene.add(gantry);
   for (const side of [-1, 1])
@@ -532,6 +541,7 @@ for (const s of [14, length]) {
         (i + j) % 2 ? white : ink,
       );
   const gate = new T.Group();
+  overhead.push({ s, group: gate });
   gate.position.set(center(s), elevation(s), -s);
   scene.add(gate);
   for (const side of [-1, 1]) {
@@ -755,7 +765,10 @@ const band = (
 inkEdge(wood(0, 0.4, 0, 1.43, 0.17, 2.76));
 export const casing: T.Object3D[] = [];
 const bodyWidth = 1.56;
-const tail = paint(add(white, 0, 0.835, 1.285, bodyWidth, 0.78, 0.11), cardboard);
+const tail = paint(
+  add(white, 0, 0.835, 1.285, bodyWidth, 0.78, 0.11),
+  cardboard,
+);
 inkEdge(tail);
 casing.push(tail);
 for (const y of [0.52, 1.17]) inkEdge(wood(0, y, 1.36, 1.68, 0.12, 0.12));
@@ -990,7 +1003,7 @@ export function fitCart(p: import("./race").Spec) {
   const clearWidth = p.track - p.tireWidth - sweep - 0.08;
   bumper.scale.x = Math.min(bodyWidth, clearWidth / sx);
   for (const { side, cap } of ends)
-    cap.position.x = side * (bumper.scale.x - cap.scale.x) / 2;
+    cap.position.x = (side * (bumper.scale.x - cap.scale.x)) / 2;
   axles.forEach((a, i) => {
     a.position.set(0, p.diameter / 2, ((i ? 1 : -1) * p.wheelbase) / 2);
     a.scale.x = p.track;

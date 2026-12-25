@@ -50,6 +50,7 @@ import {
   playerView,
   makeRival,
   camera,
+  overhead,
   cushion,
   cart,
   fitCart,
@@ -359,6 +360,14 @@ garage.addEventListener("close", () => {
   // Closing returns focus here. Release it so Enter starts the race.
   $("#garage").blur();
 });
+const views = ["chase", "high", "driver"] as const;
+let viewIndex = 0;
+function switchCamera() {
+  if (!playing || paused.open || race.result) return;
+  viewIndex = (viewIndex + 1) % views.length;
+  viewTrail = 0;
+}
+$("#camera").onclick = switchCamera;
 window.onkeydown = (e) => {
   if (paused.open) return;
   // A focused menu button handles its own Enter and Space.
@@ -370,6 +379,10 @@ window.onkeydown = (e) => {
       ["Enter", "Space"].includes(e.code))
   )
     return;
+  if (e.code === "KeyC" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!e.repeat) switchCamera();
+    return;
+  }
   if (e.code === "KeyM" && !e.repeat) {
     toggleSound();
     return;
@@ -556,13 +569,19 @@ function draw(dt: number) {
       -s + 1 + t * 4,
     );
   });
-  const intro = playing ? Math.max(0, 1 - time / 2) : time === 0 ? 1 : 0;
+  const view = playing && !race.result ? views[viewIndex] : "chase";
+  const high = view === "high";
+  const intro = high ? 0 : Math.max(0, 1 - time / 2);
   const speed = Math.min(1, v / 35);
-  camera.fov = Math.max(57 + speed ** 2 * 14, Math.min(95, 67 / camera.aspect));
+  camera.fov = Math.max(
+    view === "driver" ? 74 : 57 + speed ** 2 * 14,
+    Math.min(95, 67 / camera.aspect),
+  );
   camera.updateProjectionMatrix();
   const preview = !!cpu && !playing && !time;
   const back =
-    (camera.aspect < 0.8 ? 8 : 6.45) -
+    (camera.aspect < 0.8 ? 8 : 6.45) +
+    (high ? 2.6 : 0) -
     0.73 * intro +
     (preview ? (camera.aspect < 0.8 ? 3.3 : 1.9) : 0);
   // The road centre and direction jump when the kart enters or leaves a
@@ -583,7 +602,7 @@ function draw(dt: number) {
   camera.position.set(
     px + trail(race.route) + viewTrail - 2.35 * intro + (preview ? 2.15 : 0),
     py +
-      3.85 +
+      (high ? 6.6 : 3.85) +
       elevation(s - back) -
       py -
       0.22 * back -
@@ -595,9 +614,22 @@ function draw(dt: number) {
   );
   camera.lookAt(
     aim(race.route) + viewAim + 3.55 * intro,
-    elevation(s + 8) + 8 * 0.22 + 0.24 - 2.43 * intro - speed * 0.15 + y * 0.32,
+    elevation(s + 8) +
+      8 * 0.22 +
+      0.24 -
+      (high ? 1.35 : 2.43 * intro) -
+      speed * 0.15 +
+      y * 0.32,
     -s - 8,
   );
+  for (const span of overhead)
+    span.group.visible = !high || span.s > s || span.s < s - back - 1;
+  if (view === "driver") {
+    // Follow the kart's heading and slope without inheriting suspension shake.
+    playerView.chassis.localToWorld(camera.position.set(0, 1.94, 0.08));
+    camera.rotation.copy(cart.rotation);
+    camera.rotateX(-0.17);
+  }
   cushion.scale.z = 1;
   if (race.result?.finished) {
     // Track from an open front quarter, then swing alongside the impact.
@@ -745,7 +777,9 @@ function draw(dt: number) {
   updateSound(race, playing, held("Space"));
   updateFx(dt);
   if (playing) crowd.update(dt, [race, cpu ?? null]);
+  playerView.driver.visible = view !== "driver";
   renderer.render(scene, camera);
+  playerView.driver.visible = true;
 }
 let last = performance.now(),
   acc = 0;

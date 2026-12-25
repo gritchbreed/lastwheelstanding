@@ -65,7 +65,7 @@
       <button class="sound" title="Sound (M)"></button>
       <p>
         <kbd>←</kbd> <kbd>→</kbd> Steer　<kbd>SPACE</kbd> Brake　<kbd>R</kbd>
-        Retry　<kbd>M</kbd> Sound
+        Retry　<kbd>C</kbd> Camera　<kbd>M</kbd> Sound
       </p>
       <div id="steerNote" aria-live="polite"></div>
       <small>Line up before the ramp. Straighten the wheels for landing.</small>
@@ -77,6 +77,13 @@
       ><button aria-label="Brake">BRAKE</button>
     </div>
     <button id="pause" aria-label="Pause">Ⅱ</button>
+    <button id="camera" aria-label="Switch camera" aria-keyshortcuts="C">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 7h5l2-3h6l2 3h5v13H2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+    </button>
     <dialog id="paused" aria-label="Race paused">
       <h2>PAUSED</h2>
       <button id="resume">RESUME ▶</button>
