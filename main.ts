@@ -609,6 +609,8 @@ function draw(dt: number) {
   );
   camera.updateProjectionMatrix();
   const preview = !!cpu && !playing && !time;
+  // Past the end of the pipe a falling kart can still be high above the road.
+  const height = y + race.pose.up * (1 - pipeAt(s)) * 1.7;
   const back =
     (camera.aspect < 0.8 ? 8 : 6.45) +
     (high ? 2.6 : 0) -
@@ -644,7 +646,7 @@ function draw(dt: number) {
       speed * 0.36 +
       -0.41 * intro +
       race.compression * 0.66 +
-      y * 0.52,
+      height * 0.52,
     -s + back,
   );
   camera.position.y += lifted(s - back, camera.position.x);
@@ -655,7 +657,7 @@ function draw(dt: number) {
       0.24 -
       (high ? 1.35 : 2.43 * intro) -
       speed * 0.15 +
-      y * 0.32 +
+      height * 0.32 +
       lifted(s + 8, aim(race.route)),
     -s - 8,
   );

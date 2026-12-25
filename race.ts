@@ -367,11 +367,12 @@ const loopPoints = 500;
 // its steering is as strong in the pipe as on the road.
 const climbCost = 1.2;
 const climbSpeed = 27;
-// Speeds at which one side on a ramp turns the standard kart over: 94 km/h is
-// enough to land on the roof and 108 km/h to roll all the way round.
+// Speeds at which one side on a ramp turns the standard kart over: 133 km/h is
+// enough to land on the roof and 142 km/h to roll all the way round. Karts pass
+// most ramps at about 130 km/h, so a roll takes a fast run.
 // Low and wide karts need more.
-const roofSpeed = 26;
-const rollSpeed = 30;
+const roofSpeed = 37;
+const rollSpeed = 39.5;
 export const cushionAt = length + 32;
 const restitution = 0.36;
 export class Race {
@@ -444,7 +445,9 @@ export class Race {
       Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
     this.steering *= Math.exp(-dt * 6);
     this.leanIntoTurn(dt, 0);
-    this.y = Math.max(0, this.y - dt * 3);
+    // A kart that crosses the line in the air drops back to the road.
+    this.vy = this.y > 0 ? Math.min(0, this.vy) - 20 * dt : 0;
+    this.y = Math.max(0, this.y + this.vy * dt);
     const limit = cushionAt - this.spec.length / 2;
     if (this.impactTime < 0) {
       this.v = Math.max(0, this.v - 6 * dt);
@@ -507,7 +510,11 @@ export class Race {
       up,
       angle: angle + this.settle,
       vx: this.vx * Math.cos(angle),
-      vy: this.vx * Math.sin(angle),
+      // Where the top opens, climbing speed must not throw the kart skyward.
+      vy: Math.min(
+        pipeAt(this.s) === 1 ? Infinity : 1,
+        this.vx * Math.sin(angle),
+      ),
       spin: (this.vx * pipeAt(this.s)) / pipe.radius,
     };
     this.settle = 0;
@@ -521,6 +528,10 @@ export class Race {
     f.vy -= 20 * dt;
     f.across += f.vx * dt;
     f.up += f.vy * dt;
+    if (f.up > 2 * pipe.radius) {
+      f.up = 2 * pipe.radius;
+      f.vy = Math.min(0, f.vy);
+    }
     // The rolled-up sides and the barriers keep the kart on the course.
     const wall =
       k * half > Math.PI / 2 ? 1 / k : Math.abs(curl(this.s, half).across);
@@ -1282,6 +1293,7 @@ export class Race {
       if (this.falling) {
         this.x = this.falling.across;
         this.y = Math.max(0, this.falling.up);
+        this.vy = this.falling.vy;
         this.falling = null;
       }
       this.result = this.score();

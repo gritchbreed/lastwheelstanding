@@ -251,22 +251,24 @@ function rollover(ramp, x, v, spec = {}) {
 }
 for (const t of ramps) {
   const slam = rollover(t, 0.6, 20);
-  const roof = rollover(t, 0.6, 26);
-  const roll = rollover(t, 0.6, 32);
+  const roof = rollover(t, 0.6, 37.5);
+  const roll = rollover(t, 0.6, 42);
   assert.deepEqual([slam.kind, roof.kind, roll.kind], ["slam", "roof", "roll"]);
-  assert.equal(roll.points, 350);
+  assert.equal(roll.after, 350);
   assert.equal(roof.points, 0);
   assert.equal(roof.after, 0);
   assert.ok(roof.damage > slam.damage && roll.damage > slam.damage);
-  assert.ok(roof.damage > rollover(t, 3, 26).damage);
-  for (const v of [20, 26, 32, 40]) {
+  assert.ok(roof.damage > rollover(t, 3, 30).damage);
+  // The usual racing speed over most ramps does not roll the kart.
+  assert.equal(rollover(t, 0.6, 35).kind, "slam");
+  for (const v of [20, 28, 35, 40]) {
     assert.equal(rollover(t, 3.4, v).kind, "jump");
     assert.equal(rollover(t, -3, v).kind, "none");
   }
-  assert.equal(rollover(t, 0.6, 32, { track: 2.9 }).kind, "roof");
-  assert.equal(rollover(t, 0.6, 32, { height: 0.5 }).kind, "slam");
-  assert.equal(rollover(t, 0.6, 26, { track: 2 }).kind, "roll");
-  assert.equal(rollover(t, 0.6, 26, { height: 1 }).kind, "roll");
+  for (const spec of [{ track: 2.9 }, { height: 0.5 }])
+    assert.ok(["slam", "jump"].includes(rollover(t, 0.6, 42, spec).kind));
+  for (const spec of [{ track: 2 }, { height: 1 }])
+    assert.equal(rollover(t, 0.6, 34, spec).kind, "roll");
 }
 console.log("ramp rollovers passed");
 

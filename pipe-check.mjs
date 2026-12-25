@@ -116,6 +116,31 @@ for (const x of [-2.5, -1.3, 1.3, 2.5])
 // Wide tires hold on where narrow ones slip.
 assert.equal(ride(112 / 3.6, 1, { tireWidth: 0.16 }).loops, 0);
 assert.equal(ride(112 / 3.6, 1, { tireWidth: 0.34 }).loops, 1);
+// Steer at random through the far end. Nobody may fly out of the opening top,
+// cross the line in the air or leave the course.
+{
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1500; i++) {
+    const r = new Race();
+    r.s = pipe.start - 2;
+    r.v = 18 + random() * 27;
+    r.x = random() * 6 - 3;
+    if (i % 5 === 0) r.body = 0;
+    const from = pipe.start + 5 + random() * 90,
+      until = from + 20 + random() * 110,
+      side = random() < 0.5 ? -1 : 1,
+      after = i % 3 ? 0 : -side;
+    while (!r.result && r.time < 40) {
+      r.step(1 / 120, r.s < from ? 0 : r.s < until ? side : after, false);
+      const { across, up } = r.pose;
+      assert.ok(up + r.y < 2 * pipe.radius + 1 && Math.abs(across) < 7);
+      if (r.s > pipe.end + 25)
+        assert.ok(up + r.y < 5, "still up after the pipe");
+    }
+    assert.ok(r.result && r.y < 1);
+  }
+}
 // Wrecked karts must also come out of the pipe or lose their last wheel.
 for (const v of [15, 25, 35, 45])
   for (const steer of [-1, 0, 1]) {
