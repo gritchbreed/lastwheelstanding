@@ -16,6 +16,7 @@ import {
   hayRows,
   hayGap,
   isBank,
+  obstacles,
 } from "./race.ts";
 
 // Hold the same lane with identical steering feedback for both runs.
@@ -221,6 +222,32 @@ for (const t of ramps) {
     avoid.damage,
   );
 }
+
+// The last wheel can avoid a ramp with late left and right presses. The first
+// ramp is left out, because it follows a bend which needs brakes.
+for (const ramp of ramps.slice(1))
+  for (const wheel of [0, 1, 2, 3])
+    for (const x of [-3, 0, 3]) {
+      const r = new Race();
+      obstacles.forEach((_, i) => r.hits.add(i));
+      r.body = 0;
+      r.wheelCount = 1;
+      r.wheels.forEach((w, i) => (w.attached = i === wheel));
+      r.s = ramp - 60;
+      r.x = x;
+      r.v = 25;
+      const target = -3.2 * rampSide(ramp),
+        presses = [];
+      while (r.s < ramp + 3 && !r.gameOver) {
+        const error = target - r.x - r.vx * 0.35;
+        presses.push(Math.abs(error) > 0.6 ? Math.sign(error) : 0);
+        // A quarter of a second passes before the driver reacts.
+        r.step(1 / 120, presses.at(-31) ?? 0, false);
+        assert.ok(!r.wheels.some((w) => w.ramp && w.h > 0.1), `Ramp ${ramp}`);
+      }
+      assert.ok(!r.gameOver);
+    }
+console.log("Last wheel avoids the ramps");
 
 const broken = new Race();
 broken.v = 30;

@@ -170,7 +170,7 @@ PC の描画は約200万画素を上限とし、大きな画面では解像度�
 
 ## Wrecks and wheel loss
 
-The HUD shows attached wheels. A broken frame pulls the kart off line. Missing front wheels reduce steering authority. Braking, shoulders and box impacts still affect speed. Retry restores the frame and all four wheels.
+The HUD shows attached wheels. A broken frame pulls the kart off line. Missing front wheels reduce steering authority. Steering stays stronger than a real wreck would allow: 75% with both front wheels, 65% with one and 55% with none. Holding the steering also damps the wandering by up to 70%, so a kart on its last wheel can still avoid a ramp. compare.mjs checks this with a delayed driver. Braking, shoulders and box impacts still affect speed. Retry restores the frame and all four wheels.
 
 Run node wreck-check.mjs after building to test wheel loss, game over and retry in Chrome.
 

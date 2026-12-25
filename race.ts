@@ -977,10 +977,13 @@ export class Race {
       : 0;
     const fronts =
       Number(this.wheels[0].attached) + Number(this.wheels[1].attached);
-    const control = this.body ? 1 : 0.17 + 0.18 * fronts;
+    // Easier than a real wreck, so the last wheel can still avoid a ramp.
+    const control = this.body ? 1 : 0.55 + 0.1 * fronts;
     const wobble = this.body
       ? 0
-      : Math.min(1, this.v / 14) *
+      : // Holding the wheel steadies a wreck. Letting go makes it wander.
+        (1 - 0.7 * Math.abs(this.steering)) *
+        Math.min(1, this.v / 14) *
         (this.pull * 6 +
           Math.sin(this.s * 0.22) * 13 +
           Math.sin(this.s * 0.54) * 6);
