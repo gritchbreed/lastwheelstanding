@@ -1,4 +1,5 @@
 import * as T from "three";
+import { course } from "./courses";
 import { scene, cart, camera, lean } from "./scene";
 import {
   center,
@@ -119,10 +120,15 @@ export function burst(
   const own = origin === cart.position;
   if (box && r.time - lastBox < 0.1) return;
   if (box) lastBox = r.time;
+  const neon = course.theme === "neon";
   const colors = title.startsWith("HAY")
-    ? [0xffe08a, 0xd9a83f, 0xf6d775, 0xb98a35]
+    ? neon
+      ? [0xb6ff2e, 0x8fd420, 0x1c1836, 0xd6ff8a]
+      : [0xffe08a, 0xd9a83f, 0xf6d775, 0xb98a35]
     : box
-      ? [0xffce75, 0xfff6c9, 0xb05b26, 0xe69238]
+      ? neon
+        ? [0xff6a24, 0xfff4ff, 0x2a1233, 0xff9258]
+        : [0xffce75, 0xfff6c9, 0xb05b26, 0xe69238]
       : [0xff4224, 0xffd72a, 0xffffff, 0xff8a00, 0x243456];
   if (own) shake = Math.max(shake, major ? 1.25 : 0.2 + power * 0.8);
   if (own && major && !calm.matches) {
@@ -199,7 +205,7 @@ export function burst(
     f.bounce = true;
   }
   if (!own || !title) return;
-  banner.textContent = title;
+  banner.textContent = title.replace("HAY", course.hay);
   banner.style.setProperty("--power", String(0.8 + power * 0.45));
   banner.className = "";
   void banner.offsetWidth;
@@ -241,7 +247,7 @@ export function rush(r: Race, dt: number) {
       -r.v * 0.6,
     );
     f.size.setScalar(0.05 + Math.random() * (loose ? 0.16 : 0.08));
-    f.color.setHex(loose ? 0xdca865 : 0x9b8d80);
+    f.color.setHex(loose && course.theme !== "neon" ? 0xdca865 : 0x9b8d80);
     f.life = 0.25 + Math.random() * 0.25;
     f.twist = 9;
     f.gravity = 12;

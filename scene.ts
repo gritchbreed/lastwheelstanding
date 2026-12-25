@@ -17,6 +17,8 @@ import {
 } from "./materials";
 import * as T from "three";
 import type { Fan } from "./crowd";
+import { course } from "./courses";
+import { caseSkin, foamSkin, neonCity, night } from "./neon";
 import {
   turns,
   banks,
@@ -26,6 +28,8 @@ import {
   pipeHalf,
   curl,
   isBank,
+  isGentle,
+  bumps,
   outside,
   reach,
   rise,
@@ -46,10 +50,18 @@ import {
 } from "./race";
 export const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(60, 1, 0.1, 340);
-scene.background = new T.Color(0x83d5df);
-scene.fog = new T.Fog(0xffe2ab, 42, 184);
-scene.add(new T.HemisphereLight(0xfffcf4, 0xb6b5cd, 1.85));
-export const sun = new T.DirectionalLight(0xfff2db, 2.15);
+const neon = course.theme === "neon";
+scene.background = new T.Color(neon ? night.sky : 0x83d5df);
+scene.fog = neon ? new T.Fog(night.fog, 55, 215) : new T.Fog(0xffe2ab, 42, 184);
+scene.add(
+  neon
+    ? new T.HemisphereLight(0xd9d2ff, 0x8a5fb8, 1.9)
+    : new T.HemisphereLight(0xfffcf4, 0xb6b5cd, 1.85),
+);
+export const sun = new T.DirectionalLight(
+  neon ? 0xffd6f2 : 0xfff2db,
+  neon ? 1.7 : 2.15,
+);
 sun.position.set(45, 80, 28);
 scene.add(sun, sun.target);
 sun.castShadow = true;
@@ -75,7 +87,9 @@ const ink = 0x192137,
   yellow = 0xffbd09,
   white = 0xfff9df;
 // Yellow and blue are left out, because they show whose fans have been won.
-const colors = [red, 0xb9a58c, 0x148886, 0x256157, white, 0xd66545];
+const colors = neon
+  ? [0xc22a78, 0x6f5aa8, 0x1c9a90, 0x3b3364, white, 0x7fae2e]
+  : [red, 0xb9a58c, 0x148886, 0x256157, white, 0xd66545];
 export function part(
   parent: T.Object3D,
   c: number,
@@ -153,6 +167,8 @@ export function lean(o: T.Object3D, s: number, x: number) {
   normal.set(-across, 1, along).normalize();
   o.quaternion.premultiply(tiltBy.setFromUnitVectors(level, normal));
 }
+// Geometries with a finish of their own. All others are plainly painted.
+const finishes = new Map<T.BufferGeometry, T.Material>();
 const batches = new Map<T.BufferGeometry, [T.Matrix4, T.Color][]>();
 function prop(
   c: number,
@@ -184,17 +200,17 @@ export const fans: Fan[] = [];
 let seats: Omit<Fan, "mesh">[] = [];
 function flush(parent: T.Object3D = scene) {
   batches.forEach((arr, g) => {
+    const finish = finishes.get(g);
     const mesh = new T.InstancedMesh(
       g,
-      new T.MeshLambertMaterial(),
+      finish ?? new T.MeshLambertMaterial(),
       arr.length,
     );
     arr.forEach(([matrix, color], i) => {
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, color);
     });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = mesh.receiveShadow = !finish;
     parent.add(mesh);
     if (g === cube) for (const seat of seats) fans.push({ ...seat, mesh });
   });
@@ -203,6 +219,9 @@ function flush(parent: T.Object3D = scene) {
 }
 const verts: number[] = [],
   cols: number[] = [];
+// Glowing lines on the road ignore the light.
+const glowVerts: number[] = [],
+  glowCols: number[] = [];
 function strip(
   a: number,
   b: number,
@@ -211,7 +230,10 @@ function strip(
   h: number,
   c: number,
   dh = 0,
+  glow = false,
 ) {
+  const points = glow ? glowVerts : verts,
+    tints = glow ? glowCols : cols;
   const col = new T.Color(c);
   const cuts = [l, r];
   // Follow the curved surface of a bank in steps of one metre.
@@ -227,16 +249,32 @@ function strip(
       [a, cuts[i]],
       [b, cuts[i]],
     ]) {
-      verts.push(
+      points.push(
         line(s) + x,
         h + elevation(s) + rise(s, x) + (s === b ? dh : 0),
         -s,
       );
-      cols.push(col.r, col.g, col.b);
+      tints.push(col.r, col.g, col.b);
     }
 }
+const kit = {
+  scene,
+  cube,
+  cone,
+  ball,
+  strip,
+  prop,
+  part,
+  sign,
+  finishes,
+  rand,
+  spectators,
+  line: (s: number) => line(s),
+};
+export type Kit = typeof kit;
+const city = neon ? neonCity(kit) : undefined;
 function pave(s: number, dashes = true) {
-  strip(s, s + 1, -5.6, 5.6, 0, 0x615956);
+  strip(s, s + 1, -5.6, 5.6, 0, neon ? night.asphalt : 0x615956);
   // Planks cover the raised side of a bank.
   const bank = bankAt(s);
   if (bank !== undefined && Math.abs(s + 0.5 - bank) < 36) {
@@ -247,27 +285,32 @@ function pave(s: number, dashes = true) {
       side > 0 ? 1 : -5.6,
       side > 0 ? 5.6 : -1,
       0.014,
-      s % 2 ? 0x9c7048 : 0x8a603b,
+      neon ? (s % 2 ? 0x574a96 : 0x4d4187) : s % 2 ? 0x9c7048 : 0x8a603b,
     );
   }
-  if (dashes && s % 6 < 3) strip(s, s + 1, -0.065, 0.065, 0.018, white);
+  if (dashes && s % 6 < 3)
+    strip(s, s + 1, -0.065, 0.065, 0.018, white, 0, neon);
 }
 for (let s = -16; s < length + 100; s++) {
-  strip(
-    s,
-    s + 1,
-    -160,
-    160,
-    -0.08,
-    Math.floor(s / 9) % 2 ? 0xb6bd55 : 0xa7b655,
-  );
+  if (city) city.ground(s);
+  else
+    strip(
+      s,
+      s + 1,
+      -160,
+      160,
+      -0.08,
+      Math.floor(s / 9) % 2 ? 0xb6bd55 : 0xa7b655,
+    );
   if (s >= fork.start && s < fork.end) {
     divide(s);
     if (s % 80 === 0) flush();
     continue;
   }
   pave(s);
-  const bend = turns.find((t) => !isBank(t) && t - s > 20 && t - s <= 55);
+  const bend = turns.find(
+    (t) => !isBank(t) && !isGentle(t) && t - s > 20 && t - s <= 55,
+  );
   if (bend && (bend - s) % 8 === 0) {
     for (const d of [-1, 1])
       strip(
@@ -276,7 +319,9 @@ for (let s = -16; s < length + 100; s++) {
         Math.min(5.35 * d, 3.6 * d),
         Math.max(5.35 * d, 3.6 * d),
         0.024,
-        0xffbd21,
+        neon ? night.lime : 0xffbd21,
+        0,
+        neon,
       );
   }
   for (const side of [-1, 1]) roadside(s, side);
@@ -291,6 +336,11 @@ for (let s = 20; s < length + 100; s += 72) {
   const group = new T.Group();
   scene.add(group);
   overhead.push({ s, group });
+  if (city) {
+    city.arch(s);
+    flush(group);
+    continue;
+  }
   for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
   for (let i = -14; i <= 14; i++) {
     const y = 5.25 + i * i * 0.005;
@@ -310,6 +360,7 @@ for (let s = 20; s < length + 100; s += 72) {
   flush(group);
 }
 function roadside(s: number, side: number) {
+  if (city) return city.roadside(s, side);
   const x = side * 6.7;
   strip(s, s + 1, x - 1.1, x + 1.1, -0.02, 0xdca865);
   strip(
@@ -398,7 +449,15 @@ function roadside(s: number, side: number) {
       ball,
     );
   }
-  for (let row = 0; row < (s % 21 < 15 ? 2 : 1); row++) {
+  spectators(s, side);
+  if (s % 14 === 0) {
+    prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
+    prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
+    prop(white, s, side * 7.95, 3.55, 0.68, 0.22, 0.14, cube, 0.5);
+  }
+}
+function spectators(s: number, side: number, rows = 2) {
+  for (let row = 0; row < (s % 21 < 15 ? rows : 1); row++) {
     const px = side * (8.5 + row * 0.85 + rand() * 0.45),
       h = rand() * 0.35 + row * 0.28,
       c = colors[Math.floor(rand() * 6)];
@@ -430,14 +489,10 @@ function roadside(s: number, side: number) {
         -d * (0.18 + rand() * 1.6),
       );
   }
-  if (s % 14 === 0) {
-    prop(ink, s, side * 7.95, 2.1, 0.09, 4.3, 0.09);
-    prop(s % 28 ? yellow : red, s, side * 7.95, 3.52, 0.85, 1.95, 0.12);
-    prop(white, s, side * 7.95, 3.55, 0.68, 0.22, 0.14, cube, 0.5);
-  }
 }
 // Kerb and bales between the routes, without a fence or crowd.
 function island(s: number, side: number) {
+  if (city) return city.island(s, side);
   strip(
     s,
     s + 1,
@@ -472,6 +527,7 @@ function divide(s: number) {
   if (gap > 13.5 && s % 5 === 0) {
     const x = (rand() - 0.5) * 5,
       size = 1.1 + rand() * 1.1;
+    if (city) return city.palm(s, x);
     prop(0x75432c, s, x, 0.8, 0.4, 2, 0.4);
     prop(0x22715a, s, x, 2.2, size, size * 2.2, size, cone);
     prop(
@@ -489,13 +545,14 @@ function divide(s: number) {
   if (gap > 6.6 && gap <= 7.9)
     for (let k = 0; k < 3; k++)
       prop(
-        k % 2 ? white : red,
+        k % 2 ? white : neon ? night.pink : red,
         s,
         0,
         0.25 + k * 0.45,
         0.55 + (gap - 6.6) * 0.8,
         0.45,
         0.95,
+        city?.glow,
       );
 }
 
@@ -505,10 +562,11 @@ for (const r of [...ramps, fork.ramp]) {
     mid = side * 3.4,
     left = mid - 3.4,
     right = mid + 3.4;
+  city?.rampSign(r - 9, side);
   for (let j = 0; j < 9; j++) {
     const a = r - 9 + j,
       h = ground(a, side, r === fork.ramp ? -1 : 0);
-    strip(a, a + 1, left, right, h + 0.03, 0xe6d7c1, 0.245);
+    strip(a, a + 1, left, right, h + 0.03, neon ? 0x4b3f8f : 0xe6d7c1, 0.245);
     for (let k = 0; k < 3; k++) {
       const q = a + k / 3;
       for (let i = -1; i < 9; i++) {
@@ -520,7 +578,13 @@ for (const r of [...ramps, fork.ramp]) {
           Math.max(left, l),
           Math.min(right, l + 0.74),
           ground(q, side, r === fork.ramp ? -1 : 0) + 0.043,
-          rand() > 0.5 ? 0xba593d : 0xa64629,
+          neon
+            ? rand() > 0.5
+              ? 0x7a62e0
+              : 0x6d55d1
+            : rand() > 0.5
+              ? 0xba593d
+              : 0xa64629,
           0.303 * 0.245,
         );
       }
@@ -533,8 +597,9 @@ for (const r of [...ramps, fork.ramp]) {
         x - 0.14,
         x + 0.14,
         h + 0.06,
-        j % 2 ? ink : yellow,
+        neon ? night.pink : j % 2 ? ink : yellow,
         0.245,
+        neon,
       );
 
       for (const [t, z] of [
@@ -546,7 +611,8 @@ for (const r of [...ramps, fork.ramp]) {
         [a + 1, h + 0.285],
       ]) {
         verts.push(line(t) + edge, z + elevation(t), -t);
-        cols.push(0.28, 0.08, 0.025);
+        if (neon) cols.push(0.12, 0.07, 0.36);
+        else cols.push(0.28, 0.08, 0.025);
       }
     }
   }
@@ -554,7 +620,16 @@ for (const r of [...ramps, fork.ramp]) {
     for (let i = 0; i < 12; i++) {
       const a = r - 14 + i * 0.2,
         x = mid + d * (12 - i) * 0.14;
-      strip(a, a + 0.23, x - 0.32, x + 0.32, 0.04, yellow);
+      strip(
+        a,
+        a + 0.23,
+        x - 0.32,
+        x + 0.32,
+        0.04,
+        neon ? night.pink : yellow,
+        0,
+        neon,
+      );
     }
   }
 }
@@ -574,37 +649,63 @@ for (const t of banks) {
         Math.min(from, to),
         Math.max(from, to),
         0.026,
-        yellow,
+        neon ? night.lime : yellow,
+        0,
+        neon,
       );
     }
 }
-for (let s = 570; s < 610; s += 0.5)
+for (let s = bumps.start; s < bumps.end; s += 0.5)
   strip(
     s,
     s + 0.5,
     -5.6,
     5.6,
     ground(s) + 0.04,
-    0xba8664,
+    neon ? 0xa3b6b8 : 0xba8664,
     ground(s + 0.5) - ground(s),
   );
+// Frame and lettering of the signs across the road.
+const frame = (mesh: T.Mesh, map: T.Texture) =>
+  neon ? mesh : paint(mesh, map);
+const board = neon ? ["#17142e", "#ff5fae"] : ["#df3a22", "#fff9df"];
 {
   const gantry = new T.Group();
   overhead.push({ s: fork.start, group: gantry });
   gantry.position.set(center(fork.start), elevation(fork.start), -fork.start);
   scene.add(gantry);
   for (const side of [-1, 1])
-    paint(part(gantry, ink, side * 7.6, 3, 0, 0.45, 6, 0.45), timber);
-  paint(part(gantry, ink, 0, 5.9, -0.1, 15.6, 0.3, 0.4), warning);
-  sign(gantry, "◀ JUMP", -3.75, 5.05, 0.16, 6.9, 1.6, "#df3a22", "#fff9df");
-  sign(gantry, "SLALOM ▶", 3.75, 5.05, 0.16, 6.9, 1.6, "#057bc9", "#fff9df");
+    frame(part(gantry, ink, side * 7.6, 3, 0, 0.45, 6, 0.45), timber);
+  frame(part(gantry, ink, 0, 5.9, -0.1, 15.6, 0.3, 0.4), warning);
+  sign(gantry, "◀ JUMP", -3.75, 5.05, 0.16, 6.9, 1.6, board[0], board[1]);
+  sign(
+    gantry,
+    "SLALOM ▶",
+    3.75,
+    5.05,
+    0.16,
+    6.9,
+    1.6,
+    neon ? "#17142e" : "#057bc9",
+    neon ? "#2ff3e0" : "#fff9df",
+  );
   const s = fork.split + 9;
   const nose = new T.Group();
   nose.position.set(center(s), elevation(s), -s);
   scene.add(nose);
-  sign(nose, "◀  ▶", 0, 2.3, 0.1, 3.4, 1.3, "#ffbd09", "#192137");
+  sign(
+    nose,
+    "◀  ▶",
+    0,
+    2.3,
+    0.1,
+    3.4,
+    1.3,
+    neon ? "#b6ff2e" : "#ffbd09",
+    "#192137",
+  );
   for (const d of [-1, 1])
-    paint(part(nose, ink, d * 1.4, 1.2, 0, 0.16, 2.6, 0.16), timber);
+    frame(part(nose, ink, d * 1.4, 1.2, 0, 0.16, 2.6, 0.16), timber);
 }
 {
   // The pipe is one sheet of planks, bent by the same function as the physics.
@@ -619,14 +720,23 @@ for (let s = 570; s < 610; s += 0.5)
       const color = new T.Color(
         hoop
           ? Math.floor((s - pipe.start) / 8) % 2
-            ? 0xe83c19
-            : 0x00877f
+            ? neon
+              ? night.pink
+              : 0xe83c19
+            : neon
+              ? night.cyan
+              : 0x00877f
           : i % 2
-            ? 0xb98350
-            : 0xa8733f,
+            ? neon
+              ? 0x55747c
+              : 0xb98350
+            : neon
+              ? 0x4a676f
+              : 0xa8733f,
       );
       // Daylight from above. The material itself is unlit.
-      color.multiplyScalar(0.72 + 0.28 * Math.cos(u * 2 * Math.PI));
+      if (!neon || !hoop)
+        color.multiplyScalar(0.72 + 0.28 * Math.cos(u * 2 * Math.PI));
       const corner = (at: number, k: number) => {
         const { across, up } = curl(
           at,
@@ -644,7 +754,7 @@ for (let s = 570; s < 610; s += 0.5)
       for (let n = 0; n < 6; n++) tints.push(color.r, color.g, color.b);
     }
   // A yellow line each way spirals once round the wall to show the way.
-  const gold = new T.Color(yellow);
+  const gold = new T.Color(neon ? night.lime : yellow);
   for (const side of [-1, 1])
     for (let i = 0; i < 120; i++) {
       const corner = (n: number, edge: number) => {
@@ -683,9 +793,9 @@ for (let s = 570; s < 610; s += 0.5)
   gantry.position.set(center(s), elevation(s), -s);
   scene.add(gantry);
   for (const side of [-1, 1])
-    paint(part(gantry, ink, side * 7.6, 3.6, 0, 0.45, 7.2, 0.45), timber);
-  paint(part(gantry, ink, 0, 7.1, -0.1, 15.6, 0.3, 0.4), warning);
-  sign(gantry, "◀ THE PIPE ▶", 0, 6.2, 0.16, 9, 1.6, "#df3a22", "#fff9df");
+    frame(part(gantry, ink, side * 7.6, 3.6, 0, 0.45, 7.2, 0.45), timber);
+  frame(part(gantry, ink, 0, 7.1, -0.1, 15.6, 0.3, 0.4), warning);
+  sign(gantry, "◀ THE PIPE ▶", 0, 6.2, 0.16, 9, 1.6, board[0], board[1]);
 }
 for (const s of [14, length]) {
   for (let j = 0; j < 3; j++)
@@ -702,6 +812,10 @@ for (const s of [14, length]) {
   overhead.push({ s, group: gate });
   gate.position.set(center(s), elevation(s), -s);
   scene.add(gate);
+  if (city) {
+    city.gate(gate, s === 14 ? "START" : "FINISH");
+    continue;
+  }
   for (const side of [-1, 1]) {
     paint(part(gate, ink, side * 7, 3.3, 0, 0.55, 6.6, 0.58), timber);
     paint(
@@ -777,6 +891,17 @@ const road = new T.Mesh(
 );
 road.receiveShadow = true;
 scene.add(road);
+if (neon) {
+  const lines = new T.BufferGeometry();
+  lines.setAttribute("position", new T.Float32BufferAttribute(glowVerts, 3));
+  lines.setAttribute("color", new T.Float32BufferAttribute(glowCols, 3));
+  scene.add(
+    new T.Mesh(
+      lines,
+      new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
+    ),
+  );
+}
 
 export const crates = boxes.map(({ s, x, route, hay, level }) => {
   const g = new T.Group();
@@ -790,7 +915,9 @@ export const crates = boxes.map(({ s, x, route, hay, level }) => {
   );
   if (hay) {
     const turn = (rand() - 0.5) * 0.09;
-    const bale = paint(part(g, white, 0, 0, 0, 1.48, 0.94, 1), straw);
+    const bale = part(g, white, 0, 0, 0, 1.48, 0.94, 1);
+    if (neon) bale.material = foamSkin;
+    else paint(bale, straw);
     bale.rotation.y = turn;
     bale.castShadow = bale.receiveShadow = true;
     // The innermost bale carries an arrow towards the open side.
@@ -803,11 +930,17 @@ export const crates = boxes.map(({ s, x, route, hay, level }) => {
         0.1,
         1.5,
         0.72,
-        "#df3a22",
-        "#fff9df",
+        board[0],
+        neon ? "#b6ff2e" : board[1],
       );
       part(g, ink, 0, 0.75, 0.04, 0.1, 0.7, 0.08);
     }
+    return g;
+  }
+  if (neon) {
+    const box = part(g, white, 0, 0, 0, 2, 1.4, 1.3);
+    box.material = caseSkin;
+    box.castShadow = box.receiveShadow = true;
     return g;
   }
   paint(part(g, white, 0, 0, 0, 2, 1.4, 1.3), cardboard);
@@ -826,24 +959,26 @@ export const crates = boxes.map(({ s, x, route, hay, level }) => {
 });
 export const sky = new T.Group();
 scene.add(sky);
-for (let i = -6; i <= 6; i++) {
-  const h = 45 + rand() * 50,
-    x = i * 23;
-  part(sky, 0x4a8082, x, -32, -117, 36, h, 38, cone);
-  part(sky, white, x, h * 0.38 - 32, -117, 9, h * 0.25, 9.6, cone);
-  for (let j = -1; j <= 1; j++)
-    part(
-      sky,
-      0xffffff,
-      x + j * 6,
-      18 + Math.cos(i * 7) * 10,
-      -89,
-      8,
-      3 + rand() * 4,
-      5,
-      ball,
-    );
-}
+if (city) city.backdrop(sky);
+else
+  for (let i = -6; i <= 6; i++) {
+    const h = 45 + rand() * 50,
+      x = i * 23;
+    part(sky, 0x4a8082, x, -32, -117, 36, h, 38, cone);
+    part(sky, white, x, h * 0.38 - 32, -117, 9, h * 0.25, 9.6, cone);
+    for (let j = -1; j <= 1; j++)
+      part(
+        sky,
+        0xffffff,
+        x + j * 6,
+        18 + Math.cos(i * 7) * 10,
+        -89,
+        8,
+        3 + rand() * 4,
+        5,
+        ball,
+      );
+  }
 export const cart = new T.Group();
 scene.add(cart);
 export const chassis = new T.Group();
@@ -1209,7 +1344,7 @@ const padShape = new T.SphereGeometry(1, 18, 14);
 for (let i = -4; i <= 4; i++) {
   const pad = part(
     cushion,
-    i % 2 ? 0xffb814 : 0xe64626,
+    neon ? (i % 2 ? night.cyan : night.pink) : i % 2 ? 0xffb814 : 0xe64626,
     i * 1.64,
     1.14,
     -1.36,

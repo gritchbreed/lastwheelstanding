@@ -11,6 +11,7 @@ import {
   updateSound,
   wheelSound,
 } from "./audio";
+import { course, courses, openCourse } from "./courses";
 import { setupSteering } from "./steering";
 import { crowdColors } from "./crowd";
 import { timber } from "./materials";
@@ -28,7 +29,7 @@ import {
   verdict,
   standard,
   cushionAt,
-  turns,
+  nextBend,
   center,
   heading,
   length,
@@ -42,6 +43,7 @@ import {
   pipe,
   pipeAt,
   ground,
+  bumps,
   ramps,
   rampSide,
   rampsOn,
@@ -123,6 +125,14 @@ mode.onclick = () => {
   if (!playing && !race.time) grid();
   mode.blur();
 };
+const courseButton = $("#course");
+courseButton.textContent = course.name;
+courseButton.onclick = () => {
+  if (playing) return;
+  openCourse(courses[(courses.indexOf(course) + 1) % courses.length]);
+};
+// Hay rows look different on each course.
+const say = (text: string) => text.replace("HAY", course.hay);
 const assistKey = "boxcart.assist.v1";
 const assistButton = $("#assist");
 let assist = true;
@@ -255,7 +265,7 @@ function start() {
   playing = true;
   until = 0;
   race.event = (text, count) => {
-    msg = text;
+    msg = say(text);
     until = race.time + 1.35;
     if (text === "POOF!") {
       burst(race, true, "POOF!", 0.7);
@@ -768,13 +778,13 @@ function draw(dt: number) {
     ? undefined
     : hayRows.find(([t]) => t > s && t < s + 55);
   const choosing = !race.route && s > fork.start - 90 && s < fork.split;
-  const next = turns.findIndex((t) => t > s - 7);
-  const distance = turns[next] - s;
+  const next = nextBend(s, () => 7) ?? Infinity;
+  const distance = next - s;
   const limit = race.tuning.target;
   const bank = banks.find((t) => t - s < 65 && s < t - 10);
   // The raised side of a bank needs no brakes.
   const warning =
-    !isBank(turns[next]) &&
+    !isBank(next) &&
     distance <
       Math.max(
         47,
@@ -787,7 +797,7 @@ function draw(dt: number) {
   $("#notice").textContent = !playing
     ? ""
     : warning && !roll && brake > 0
-      ? (next % 2 ? "◀ LEFT" : "RIGHT ▶") +
+      ? (outside(next) > 0 ? "◀ LEFT" : "RIGHT ▶") +
         "　" +
         (urgent ? "BRAKE! " : "") +
         limit +
@@ -801,8 +811,8 @@ function draw(dt: number) {
           ? "GO!"
           : row
             ? row[1] < 0
-              ? "HAY! KEEP RIGHT ▶"
-              : "HAY! ◀ KEEP LEFT"
+              ? say("HAY! KEEP RIGHT ▶")
+              : say("HAY! ◀ KEEP LEFT")
             : choosing
               ? "◀ JUMP   /   SLALOM ▶"
               : playing && !race.loops && Math.abs(race.turned) > 4
@@ -845,7 +855,7 @@ function draw(dt: number) {
   const cheering = playing && !race.result && time - race.cheerAt < 1.75;
   $("#crowd").textContent =
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
-  $("#cheer").textContent = cheering ? race.cheerText : "";
+  $("#cheer").textContent = cheering ? say(race.cheerText) : "";
   $("#crowd").classList.toggle("hot", cheering);
   if (playing && race.result?.finished) {
     $("#notice").textContent = "FINISH   " + format(time);
@@ -1017,7 +1027,7 @@ function place(race: Race, view: typeof playerView) {
     pivot.position.y =
       race.tuning.radius +
       Math.min(0.16, Math.max(-0.09, -contact.gap)) +
-      (s > 570 && s < 610 ? 0.04 : 0);
+      (s > bumps.start && s < bumps.end ? 0.04 : 0);
     pivot.rotation.y = front
       ? -race.steering *
         ((race.spec.lock * Math.PI) / 180) *
@@ -1027,7 +1037,7 @@ function place(race: Race, view: typeof playerView) {
   }
   const above =
     ground(s, onRamp ? Math.sign(x) : 0, race.route) +
-    (onRamp || (s >= 570 && s <= 610) ? 0.077 : 0.058);
+    (onRamp || (s >= bumps.start && s <= bumps.end) ? 0.077 : 0.058);
   shadow.visible = !race.falling;
   shadow.position.set(
     px - Math.sin(angle) * above,

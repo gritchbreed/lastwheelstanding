@@ -1,0 +1,290 @@
+// Layouts of the courses. race.ts builds the physics and scene.ts the scenery
+// from the one which is selected when the page loads. Distances are in metres.
+//
+// The distance s runs along one world axis and a bend only changes how far the
+// road drifts sideways. Hairpins and crossings are therefore not possible.
+// Keep the sum of lead and all bends so far between about -0.7 and 0.7.
+export type Bend = {
+  at: number;
+  // Change of heading, positive to the right.
+  bend: number;
+  // Half the length of the bend.
+  half: number;
+  // The outside rises like a bowl. Keep other bends and items 44 m away.
+  bank?: boolean;
+  // Long enough to take without brakes.
+  gentle?: boolean;
+};
+export type Course = {
+  id: string;
+  name: string;
+  theme: "hills" | "neon";
+  length: number;
+  // How fast braking uses up the brakes.
+  brakeWear: number;
+  // Heading of the road once it has left the start.
+  lead: number;
+  // Distance and downhill grade (positive downhill).
+  profile: number[][];
+  bends: Bend[];
+  // Ends of the ramps with their side of the road, -1 for left.
+  ramps: [s: number, side: number][];
+  // Ramps which the CPU likes to jump, counted from 0.
+  cpuRamps: number[];
+  // The fork needs 240 m and the same grade on both routes.
+  fork: number;
+  // The pipe needs a straight road and a constant grade.
+  pipe: { start: number; end: number };
+  // Uneven boards. The length must be a multiple of 8.
+  bumps: { start: number; end: number };
+  // Boxes across the whole road.
+  walls: number[];
+  // Rows from one side almost to the middle, -1 blocks the left.
+  hayRows: number[][];
+  // Loose boxes with their distance from the centre line.
+  singles: number[][];
+  // What the hay rows are called on screen.
+  hay: string;
+};
+
+// The fork adds 280 m in the middle of the course. Positions after it are
+// written as on the original 2020 m course and moved by later(). The pipe adds
+// another 200 m after the last steep slope.
+const later = (s: number) => s + (s > 1975 ? 480 : s > 1010 ? 280 : 0);
+const hills: Course = {
+  id: "hills",
+  name: "SCRAP HILL",
+  theme: "hills",
+  length: later(2020),
+  // Calibrated so that the standard kart, slowing to 58 km/h at each tight
+  // bend, runs out of brakes at about 60% of the course.
+  brakeWear: 2.43,
+  lead: -0.52,
+  profile: [
+    [0, 0.22],
+    [42, 0.22],
+    [89, 0.52],
+    [126, 0.14],
+    [150, 0.22],
+    [206, 0.22],
+    [240, -0.1],
+    [276, 0.16],
+    [316, 0.7],
+    [346, 0.7],
+    [389, 0.1],
+    [430, 0.22],
+    [510, 0.22],
+    [550, 0.05],
+    [593, 0.42],
+    [640, 0.07],
+    [694, 0.14],
+    [735, 0.55],
+    [763, 0.22],
+    [812, 0.22],
+    [852, 0.14],
+    [903, 0.36],
+    [950, 0.22],
+    [1010, 0.22],
+    // Both routes of the fork share one gentle grade, so neither gains speed.
+    [1060, 0.12],
+    [1240, 0.12],
+    [1290, 0.22],
+    ...[
+      [1050, 0.1],
+      [1102, 0.82],
+      [1140, 0.82],
+      [1190, -0.14],
+      [1215, -0.14],
+      [1260, 0.22],
+      [1325, 0.22],
+      [1375, 0.48],
+      [1420, 0.05],
+      [1460, 0.74],
+      [1500, 0.74],
+      [1550, 0.22],
+      [1610, 0.22],
+      [1650, -0.12],
+      [1700, 0.25],
+      [1750, 0.62],
+      [1800, 0.22],
+      [1850, 0.22],
+      [1900, 0.04],
+      [1950, 0.78],
+      [1975, 0.78],
+    ].map(([s, g]) => [later(s), g]),
+    // The pipe keeps one grade, so speed alone decides who gets round.
+    [2280, 0.22],
+    [2464, 0.22],
+    [later(2020), 0.18],
+  ],
+  // Tight bends in turn to the right and to the left. The last bank is the
+  // fastest and a little wider.
+  bends: [125, 274, 412, 551, 690, 889, 1040, 1200, 1370, 1532, 1690, 1875].map(
+    (s, i) => ({
+      at: later(s),
+      bend: i % 2 ? -1.04 : 1.04,
+      half: i === 9 ? 17 : 14,
+      bank: [2, 5, 9].includes(i),
+    }),
+  ),
+  ramps: [
+    [170, -1],
+    [465, 1],
+    [779, -1],
+    [965, 1],
+    [later(1280), -1],
+    // The fast exit of the last bank runs wide to the right.
+    [later(1595), -1],
+    [later(1810), -1],
+  ],
+  cpuRamps: [0, 3, 5],
+  fork: 1020,
+  pipe: { start: 2282, end: 2462 },
+  bumps: { start: 570, end: 610 },
+  walls: [365, 840, 1150, 1480, 1940].map(later),
+  hayRows: [
+    [615, -1],
+    [644, 1],
+    [1710, -1],
+    [1738, 1],
+    [2004, -1],
+    [2034, 1],
+  ],
+  singles: [
+    [115, -3],
+    [253, 2],
+    [329, -2],
+    [430, 4],
+    [556, -3],
+    [717, 3],
+    [891, -4],
+    [940, 3],
+    [1055, -3],
+    [1093, 2],
+    [1175, -3],
+    [1232, 3],
+    [1340, -3],
+    [1390, 3],
+    [1515, -4],
+    [1640, 3],
+    [1710, -3],
+    [1770, 3],
+    [1860, -3],
+    [1990, 3],
+  ].map(([s, x]) => [later(s), x]),
+  hay: "HAY",
+};
+
+// A night run in three parts: a fast raised highway into the pipe, narrow
+// alleys with quick changes of direction, then stairs down to the harbour.
+const neon: Course = {
+  id: "neon",
+  name: "NEON DROP",
+  theme: "neon",
+  length: 2100,
+  brakeWear: 3.2,
+  lead: 0.4,
+  profile: [
+    [0, 0.28],
+    [40, 0.28],
+    [90, 0.4],
+    [150, 0.3],
+    [240, 0.3],
+    [300, 0.36],
+    [370, 0.22],
+    [606, 0.22],
+    [650, -0.1],
+    [690, 0.1],
+    [740, 0.2],
+    [1160, 0.22],
+    [1200, 0.12],
+    [1380, 0.12],
+    [1430, 0.22],
+    // Stairs: the ramps end where a drop is already at its steepest. A lip above
+    // a flat landing would throw karts too far.
+    [1482, 0.14],
+    [1503, 0.4],
+    [1555, 0.4],
+    [1580, 0.06],
+    [1603, 0.38],
+    [1655, 0.38],
+    [1681, -0.02],
+    [1704, 0.36],
+    [1765, 0.36],
+    [1790, 0.2],
+    [2020, 0.22],
+    [2100, 0.18],
+  ],
+  bends: [
+    { at: 150, bend: -0.8, half: 70, gentle: true },
+    { at: 315, bend: 0.8, half: 75, gentle: true },
+    { at: 690, bend: -0.9, half: 14 },
+    { at: 760, bend: 1, half: 14 },
+    { at: 830, bend: -1, half: 14 },
+    { at: 1010, bend: 1, half: 14 },
+    { at: 1075, bend: -0.9, half: 14 },
+    { at: 1455, bend: 0.8, half: 14 },
+    { at: 1865, bend: -0.9, half: 17, bank: true },
+    { at: 2020, bend: 0.5, half: 40, gentle: true },
+  ],
+  ramps: [
+    [1510, 1],
+    [1610, -1],
+    [1710, 1],
+  ],
+  cpuRamps: [0, 2],
+  fork: 1160,
+  pipe: { start: 410, end: 590 },
+  bumps: { start: 1104, end: 1136 },
+  walls: [960, 1790],
+  hayRows: [
+    [890, 1],
+    [920, -1],
+    [1930, -1],
+    [1960, 1],
+  ],
+  singles: [
+    [130, -3],
+    [235, 3],
+    [350, -3],
+    [640, 3],
+    [725, -3],
+    [795, 3],
+    [860, -3],
+    [985, 3],
+    [1045, -3],
+    [1415, -3],
+    [1545, -3],
+    [1645, 3],
+    [1745, -3],
+    [1990, -3],
+    [2055, 3],
+  ],
+  hay: "FOAM",
+};
+
+export const courses = [hills, neon];
+const storageKey = "boxcart.course.v1";
+// The address wins over the saved choice. Scripts in Node use COURSE=neon.
+function chosen() {
+  if (typeof document === "undefined")
+    return (
+      globalThis as { process?: { env: Record<string, string | undefined> } }
+    ).process?.env.COURSE;
+  const asked = new URLSearchParams(location.search).get("course");
+  if (asked) return asked;
+  try {
+    return localStorage.getItem(storageKey);
+  } catch {}
+}
+const id = chosen();
+export const course = courses.find((c) => c.id === id) ?? hills;
+// The road and scenery are built only once, so a new course loads the page.
+export function openCourse(next: Course) {
+  try {
+    localStorage.setItem(storageKey, next.id);
+  } catch {}
+  const url = new URL(location.href);
+  url.searchParams.set("course", next.id);
+  location.replace(url);
+}

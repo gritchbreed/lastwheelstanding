@@ -1,72 +1,12 @@
-// The fork adds 280 m in the middle of the course. Positions after it are
-// written as on the original 2020 m course and moved by later(). The pipe adds
-// another 200 m after the last steep slope.
-const later = (s: number) => s + (s > 1975 ? 480 : s > 1010 ? 280 : 0);
-export const length = later(2020);
-// Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
-// runs out of brakes at about 60% of the course.
-const brakeWearMultiplier = 2.43;
+// Node runs this file directly in the checks, so the import needs its extension.
+import { course } from "./courses.ts";
+
+export const length = course.length;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with
 // a cosine and integrate it so road height and acceleration stay continuous.
-const profile = [
-  [0, 0.22],
-  [42, 0.22],
-  [89, 0.52],
-  [126, 0.14],
-  [150, 0.22],
-  [206, 0.22],
-  [240, -0.1],
-  [276, 0.16],
-  [316, 0.7],
-  [346, 0.7],
-  [389, 0.1],
-  [430, 0.22],
-  [510, 0.22],
-  [550, 0.05],
-  [593, 0.42],
-  [640, 0.07],
-  [694, 0.14],
-  [735, 0.55],
-  [763, 0.22],
-  [812, 0.22],
-  [852, 0.14],
-  [903, 0.36],
-  [950, 0.22],
-  [1010, 0.22],
-  // Both routes of the fork share one gentle grade, so neither gains speed.
-  [1060, 0.12],
-  [1240, 0.12],
-  [1290, 0.22],
-  ...[
-    [1050, 0.1],
-    [1102, 0.82],
-    [1140, 0.82],
-    [1190, -0.14],
-    [1215, -0.14],
-    [1260, 0.22],
-    [1325, 0.22],
-    [1375, 0.48],
-    [1420, 0.05],
-    [1460, 0.74],
-    [1500, 0.74],
-    [1550, 0.22],
-    [1610, 0.22],
-    [1650, -0.12],
-    [1700, 0.25],
-    [1750, 0.62],
-    [1800, 0.22],
-    [1850, 0.22],
-    [1900, 0.04],
-    [1950, 0.78],
-    [1975, 0.78],
-  ].map(([s, g]) => [later(s), g]),
-  // The pipe keeps one grade, so speed alone decides who gets round.
-  [2280, 0.22],
-  [2464, 0.22],
-  [length, 0.18],
-];
+const profile = course.profile;
 const grades: number[] = [],
   heights = [0];
 let section = 0;
@@ -85,21 +25,21 @@ function sample(values: number[], s: number) {
   const k = Math.floor(s);
   return values[k] + (values[k + 1] - values[k]) * (s - k);
 }
-export const grade = (s: number) => (s < 0 ? 0.22 : sample(grades, s));
+export const grade = (s: number) => (s < 0 ? grades[0] : sample(grades, s));
 export const elevation = (s: number) =>
-  s < 0 ? -s * 0.22 : sample(heights, s);
-export const ramps = [170, 465, 779, 965, 1280, 1595, 1810].map(later);
+  s < 0 ? -s * grades[0] : sample(heights, s);
+export const ramps = course.ramps.map(([s]) => s);
 // The road widens from start, divides at split, meets at join and is back to
 // its normal width at end. Route -1 has a jump. Route 1 has a slalom
 // and a cardboard wall, which costs about as much speed as the landing.
 export type Route = -1 | 0 | 1;
 export const fork = {
-  start: 1020,
-  end: 1260,
+  start: course.fork,
+  end: course.fork + 240,
   split: 0,
   join: 0,
-  ramp: 1125,
-  wall: 1150,
+  ramp: course.fork + 105,
+  wall: course.fork + 130,
 };
 const blend = 80;
 export function spread(s: number) {
@@ -112,7 +52,7 @@ fork.join = fork.start + fork.end - fork.split;
 // Lateral distance from the main centre line to the centre of a route.
 export function offset(s: number, route: Route) {
   if (!route) return 0;
-  const t = (s - 1080) / 120;
+  const t = (s - fork.start - 60) / 120;
   const slalom =
     route > 0 && t > 0 && t < 1
       ? 3.2 * Math.sin(3 * Math.PI * t) * Math.sin(Math.PI * t) ** 2
@@ -123,49 +63,20 @@ const rate = (f: (s: number) => number, s: number) => f(s + 0.5) - f(s - 0.5);
 export const rampsOn = (route: Route) =>
   route < 0 ? [fork.ramp] : route ? [] : ramps;
 export const rampSide = (r: number) =>
-  // The fast exit of the last bank runs wide to the right, so its ramp is left.
-  r === fork.ramp || r === ramps[5] || ramps.indexOf(r) % 2 === 0 ? -1 : 1;
-export const walls = [365, 840, 1150, 1480, 1940].map(later);
+  course.ramps.find(([s]) => s === r)?.[1] ?? -1;
+export const walls = course.walls;
 export const isWall = (s: number) => s === fork.wall || walls.includes(s);
 // Rows of hay bales reach almost to the middle from alternating sides, so
 // karts must weave through. Side -1 blocks the left and leaves the right open.
-export const hayRows = [
-  [615, -1],
-  [644, 1],
-  [1710, -1],
-  [1738, 1],
-  [2004, -1],
-  [2034, 1],
-];
+export const hayRows = course.hayRows;
 const bale = { width: 1.5, count: 4 };
 // Pass on the open side, close to the bales to keep the swing short.
 export const hayGap = (side: number) => -side * 2;
-const singles = [
-  [115, -3],
-  [253, 2],
-  [329, -2],
-  [430, 4],
-  [556, -3],
-  [717, 3],
-  [891, -4],
-  [940, 3],
-  [1055, -3],
-  [1093, 2],
-  [1175, -3],
-  [1232, 3],
-  [1340, -3],
-  [1390, 3],
-  [1515, -4],
-  [1640, 3],
-  [1710, -3],
-  [1770, 3],
-  [1860, -3],
-  [1990, 3],
-].map(([s, x]) => [later(s), x, 0]);
+const singles = course.singles.map(([s, x]) => [s, x, 0]);
 // One loose crate on each route.
 const routeSingles = [
-  [1178, 3, -1],
-  [1178, 3, 1],
+  [fork.start + 158, 3, -1],
+  [fork.start + 158, 3, 1],
 ];
 
 // A wall spans both shoulders. Only the lower row is struck directly.
@@ -202,18 +113,23 @@ export const boxes = obstacles.flatMap(([s, x, route, hay = 0], index) =>
     }),
   ),
 );
-// Each bend reverses the road's heading gradually over a fixed distance.
-export const turns = [
-  125, 274, 412, 551, 690, 889, 1040, 1200, 1370, 1532, 1690, 1875,
-].map(later);
+// Each bend changes the road's heading gradually over a fixed distance.
+export const turns = course.bends.map((b) => b.at);
+const bendAt = new Map(course.bends.map((b) => [b.at, b]));
 // Banked bends are as tight as the others, but the outside rises like a bowl.
 // A kart which rides up there needs no brakes, while the inside throws it out.
-export const banks = [turns[2], turns[5], turns[9]];
+export const banks = turns.filter((t) => bendAt.get(t)!.bank);
 export const isBank = (turn: number) => banks.includes(turn);
-// Half the length of a bend. The last bank is the fastest and a little wider.
-export const reach = (turn: number) => (turn === banks[2] ? 17 : 14);
+// Gentle bends need no brakes and no warning.
+export const isGentle = (turn: number) => !!bendAt.get(turn)?.gentle;
+// The next bend to prepare for, which is still ahead or less than a given
+// distance behind.
+export const nextBend = (s: number, behind = (t: number) => reach(t)) =>
+  turns.find((t) => !isGentle(t) && t > s - behind(t));
+// Half the length of a bend.
+export const reach = (turn: number) => bendAt.get(turn)!.half;
 // Direction of the outside: -1 is left.
-export const outside = (turn: number) => (turns.indexOf(turn) % 2 ? 1 : -1);
+export const outside = (turn: number) => -Math.sign(bendAt.get(turn)!.bend);
 const bowl = { height: 4, inner: -4, rim: 7.9, back: 10.8, foot: 18 };
 const bankEnd = 44;
 export const bankAt = (s: number) =>
@@ -236,7 +152,7 @@ export const crossSlope = (s: number, x: number) =>
   rise(s, x + 0.5) - rise(s, x - 0.5);
 // The road curls up into a closed pipe and flattens out again at the far end.
 // Across it, x is measured along the surface, so it runs right round the wall.
-export const pipe = { start: 2282, end: 2462, mouth: 16, radius: 5.5 };
+export const pipe = { ...course.pipe, mouth: 16, radius: 5.5 };
 // Share of the full curvature, from 0 on the flat road to 1 inside the pipe.
 export const pipeAt = (s: number) =>
   ease(Math.min(s - pipe.start, pipe.end - s) / pipe.mouth);
@@ -261,21 +177,21 @@ export function curl(s: number, x: number) {
 export const limit = 58;
 export function center(s: number, route: Route = 0) {
   let x = 0;
-  for (const [i, t] of turns.entries()) {
-    const d = s - t,
-      half = reach(t);
+  for (const { at, bend, half } of course.bends) {
+    const d = s - at;
     if (d < -half) break;
     const a = Math.min(half, d);
     x +=
-      (i % 2 ? -1 : 1) *
-      0.52 *
+      (bend / 2) *
       (a +
         half -
         (Math.cos((a * Math.PI) / (2 * half)) * 2 * half) / Math.PI +
         2 * Math.max(0, d - half));
   }
   const u = Math.max(0, Math.min(44, s - 22));
-  return x - 0.52 * ((u * u) / 88 + Math.max(0, s - 66)) + offset(s, route);
+  return (
+    x + course.lead * ((u * u) / 88 + Math.max(0, s - 66)) + offset(s, route)
+  );
 }
 export const heading = (s: number, route: Route = 0) =>
   center(s + 0.5, route) - center(s - 0.5, route);
@@ -288,12 +204,13 @@ export function surface(s: number, worldX: number) {
     return elevation(s) + (1 - Math.sqrt(1 - (k * x) ** 2)) / k;
   return elevation(s) + (bankAt(s) === undefined ? 0 : rise(s, x));
 }
+export const bumps = course.bumps;
 export function ground(s: number, side = 0, route: Route = 0) {
   for (const r of rampsOn(route))
     if (side === rampSide(r) && s >= r - 9 && s <= r)
       return (s - r + 9) * 0.245;
-  return s > 570 && s < 610
-    ? 0.035 * (1 - Math.cos(((s - 570) * Math.PI) / 4))
+  return s > bumps.start && s < bumps.end
+    ? 0.035 * (1 - Math.cos(((s - bumps.start) * Math.PI) / 4))
     : 0;
 }
 
@@ -354,7 +271,7 @@ export function dynamics(p: Spec) {
     drag: 0.00265 * (p.drag / 100) * massRatio,
     // The gravity used here already includes the standard rolling resistance.
     rolling: 0.6 * (p.rolling / 100 - 1),
-    wear: brakeWearMultiplier / massRatio / (p.brakeLife / 100),
+    wear: course.brakeWear / massRatio / (p.brakeLife / 100),
     spring: (p.spring / 100) * massRatio,
     damping: (p.damping / 100) * massRatio,
     edge: 6.65 + (standard.width - p.width) / 2,
@@ -1400,8 +1317,7 @@ export function driveCPU(
   const skill = levels[level];
   if (cpu.gameOver || cpu.result) return;
   const s = cpu.s;
-  const bendIndex = turns.findIndex((t) => t > s - reach(t));
-  const bend = turns[bendIndex] ?? Infinity;
+  const bend = nextBend(s) ?? Infinity;
   const ramp = rampsOn(cpu.route).find((t) => t > s - 10 && t < s + skill.look);
   const close =
     !player.result &&
@@ -1414,11 +1330,11 @@ export function driveCPU(
     const jump =
       cpu.brake > 0 &&
       cpu.body > skill.health &&
-      (ramp === fork.ramp || [0, 3, 5].includes(ramps.indexOf(ramp)));
+      (ramp === fork.ramp || course.cpuRamps.includes(ramps.indexOf(ramp)));
     target = (jump ? 1 : -1) * 3 * rampSide(ramp);
   }
   // Aim inside the bend early to leave room for drift at higher entry speeds.
-  if (level === "Hard" && bend - s < 48) target = bendIndex % 2 ? -4 : 4;
+  if (level === "Hard" && bend - s < 48) target = -4 * outside(bend);
   // Ride the outside of a bank, away from the crate on its inside.
   const banked = isBank(bend);
   if (banked && bend - s < 48 && !close) target = 2.5 * outside(bend);
