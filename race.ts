@@ -4,8 +4,8 @@ const inserted = 280;
 const later = (s: number) => (s > 1010 ? s + inserted : s);
 export const length = later(2020);
 // Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
-// runs out of brakes at the hard stop after the last bank.
-const brakeWearMultiplier = 2;
+// runs out of brakes at about 71% of the course.
+const brakeWearMultiplier = 2.3;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with
@@ -203,11 +203,12 @@ export const boxes = obstacles.flatMap(([s, x, route, hay = 0], index) =>
 export const turns = [
   125, 274, 412, 551, 690, 889, 1040, 1200, 1370, 1532, 1690, 1875,
 ].map(later);
-// Banked bends turn as far as the others over twice the distance. The outside
-// rises like a bowl, so a kart which stays up there needs no brakes.
+// Banked bends are as tight as the others, but the outside rises like a bowl.
+// A kart which rides up there needs no brakes, while the inside throws it out.
 export const banks = [turns[2], turns[5], turns[9]];
 export const isBank = (turn: number) => banks.includes(turn);
-export const reach = (turn: number) => (isBank(turn) ? 25 : 14);
+// Half the length of a bend. The last bank is the fastest and a little wider.
+export const reach = (turn: number) => (turn === banks[2] ? 17 : 14);
 // Direction of the outside: -1 is left.
 export const outside = (turn: number) => (turns.indexOf(turn) % 2 ? 1 : -1);
 const bowl = { height: 4, inner: -4, rim: 7.9, back: 10.8, foot: 18 };
@@ -431,6 +432,8 @@ export class Race {
     this.tuning = dynamics(this.spec);
   }
 
+  // Steers along bends by itself, although not enough to replace the driver.
+  assist = true;
   s = 0;
   // Measured from the centre of the current route.
   x = 0;
@@ -970,10 +973,12 @@ export class Race {
         (this.pull * 6 +
           Math.sin(this.s * 0.22) * 13 +
           Math.sin(this.s * 0.54) * 6);
-    // The slope of a bank also helps to steer the kart around the bend.
+    // Without the assist, only the slope of a bank turns the kart by itself.
+    const follow =
+      0.65 * (this.assist ? 1 : Math.min(1, Math.abs(tilted) / 0.3));
     const response =
       wobble +
-      (0.65 + 0.35 * Math.min(1, Math.abs(tilted) / 0.3)) * demand +
+      follow * demand +
       control * this.steering * this.tuning.steer * Math.min(29, this.v * 2.8) -
       this.vx * (this.body ? 3.7 : 1.95) * (2 - this.tuning.balance) +
       this.skid * this.v * 2;
@@ -1029,7 +1034,7 @@ export class Race {
           return;
         }
         const wall = isWall(s);
-        this.v *= 1 - (wall ? 0.018 : 0.11) * this.tuning.massRatio;
+        this.v *= 1 - (wall ? 0.018 : 0.11) * Math.sqrt(this.tuning.massRatio);
         this.vx -= offset * (wall ? 0.24 : 1.35);
         this.yawRate -= offset * this.tuning.yaw * (wall ? 0.08 : 0.32);
         this.shock = -0.8;
@@ -1042,8 +1047,8 @@ export class Race {
 
 // CPU uses the same inputs and fixed timestep as a human.
 export const levels = {
-  Easy: { limit: 23, lead: 16, gain: 0.42, look: 42, health: 90 },
-  Normal: { limit: 24, lead: 15, gain: 0.49, look: 52, health: 64 },
+  Easy: { limit: 23, lead: 16, gain: 0.42, look: 42, health: 80 },
+  Normal: { limit: 25, lead: 12, gain: 0.5, look: 52, health: 52 },
   Hard: { limit: 31, lead: 6, gain: 0.55, look: 60, health: 46 },
 };
 export type Level = keyof typeof levels;

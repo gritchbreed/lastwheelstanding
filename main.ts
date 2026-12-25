@@ -121,6 +121,26 @@ mode.onclick = () => {
   if (!playing && !race.time) grid();
   mode.blur();
 };
+const assistKey = "boxcart.assist.v1";
+const assistButton = $("#assist");
+let assist = true;
+try {
+  assist = localStorage.getItem(assistKey) !== "off";
+} catch {}
+function paintAssist() {
+  assistButton.textContent = assist ? "ASSIST ON" : "ASSIST OFF";
+  assistButton.setAttribute("aria-pressed", String(assist));
+}
+// Takes effect at the next start. The CPU always keeps its assist.
+assistButton.onclick = () => {
+  assist = !assist;
+  try {
+    localStorage.setItem(assistKey, assist ? "on" : "off");
+  } catch {}
+  paintAssist();
+  assistButton.blur();
+};
+paintAssist();
 let spec = loadSpec();
 fitCart(spec);
 let race = new Race(spec),
@@ -226,6 +246,7 @@ function start() {
   acc = 0;
   clearInputs();
   race = new Race(spec);
+  race.assist = assist;
   grid();
   cardboard.reset(race, cpu);
   race.wheelLost = (i) => shedWheel(i, race, playerView);
@@ -721,7 +742,7 @@ function draw(dt: number) {
   const distance = turns[next] - s;
   const limit = race.tuning.target;
   const bank = banks.find((t) => t - s < 65 && s < t - 10);
-  // Banks need no brakes.
+  // The raised side of a bank needs no brakes.
   const warning =
     !isBank(turns[next]) &&
     distance <
@@ -756,7 +777,7 @@ function draw(dt: number) {
               ? "◀ JUMP   /   SLALOM ▶"
               : bank
                 ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
-                  "　BANK! NO BRAKES"
+                  "　BANK! RIDE HIGH"
                 : ramp
                   ? rampSide(ramp) < 0
                     ? "◀ JUMP   /   BYPASS ▶"

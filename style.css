@@ -1737,6 +1737,7 @@ body.end #menu {
   flex-wrap: wrap;
 }
 #steering button,
+#menu #assist,
 #menu .sound {
   background: #123843;
   color: white;
@@ -1749,7 +1750,12 @@ body.end #menu {
   transform: skew(-8deg);
   box-shadow: 2px 3px var(--ink);
 }
-#steering button[aria-pressed="true"] {
+#menu #assist {
+  transform: skew(-8deg);
+  box-shadow: 2px 3px var(--ink);
+}
+#steering button[aria-pressed="true"],
+#menu #assist[aria-pressed="true"] {
   background: #70deff;
   color: var(--ink);
 }
@@ -1766,6 +1772,7 @@ body.end #menu {
     box-shadow: 2px 3px var(--ink);
   }
   #steering button,
+  #menu #assist,
   #menu .sound {
     padding: 6px 12px;
   }
@@ -1805,6 +1812,7 @@ body.end #menu {
 }
 @media (max-width: 380px), (max-height: 400px) {
   #steering button,
+  #menu #assist,
   #menu .sound {
     font-size: 12px;
     padding: 5px 8px;
@@ -1819,6 +1827,7 @@ body.end #menu {
   body.end #steerNote {
     display: none;
   }
+  body.end #menu #assist,
   body.end #menu #steering button {
     padding: 6px;
     font-size: 12px;

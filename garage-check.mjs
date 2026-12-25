@@ -39,6 +39,13 @@ try {
   await p.screenshot({ path: "test-output/spec-mobile.jpg" });
   await p.click("#defaults");
   await p.click("#apply");
+  // The steering assist is on at first and the choice is remembered.
+  assert.equal(await p.innerText("#assist"), "ASSIST ON");
+  await p.click("#assist");
+  await p.reload();
+  await p.waitForSelector("#start:enabled");
+  assert.equal(await p.innerText("#assist"), "ASSIST OFF");
+  assert.equal(await p.getAttribute("#assist", "aria-pressed"), "false");
   await p.click("#start");
   await p.waitForSelector("body.play");
   assert.deepEqual(errors, []);

@@ -47,8 +47,9 @@ for (let s = 0; s < length; s++)
   }
 
 // Hold one line without brakes and count wall contacts.
-function pass(t, line, speed) {
+function pass(t, line, speed, assist = true) {
   const r = new Race();
+  r.assist = assist;
   // Ignore the crates to compare only the line.
   obstacles.forEach((_, i) => r.hits.add(i));
   r.s = t - 46;
@@ -69,12 +70,16 @@ function pass(t, line, speed) {
 const table = [];
 for (const t of banks) {
   for (const speed of [26, 32, 38])
-    for (const line of [0, 2, 4])
+    for (const line of [2, 3, 4])
       assert.equal(pass(t, line, speed).crashes, 0, `Bank at ${t} m`);
+  // The slope alone is enough to get around without the steering assist.
+  for (const line of [2, 4]) assert.equal(pass(t, line, 38, false).crashes, 0);
   // The raised line holds a fast kart better than the level inside.
   const low = pass(t, -4, 38),
     high = pass(t, 3, 38);
   assert.ok(low.drift > high.drift + 1);
+  // Without brakes, the level inside must not be a way through.
+  assert.ok(low.crashes > 0, `Inside of the bank at ${t} m is too easy`);
   table.push({
     bank: t,
     lowDrift: low.drift.toFixed(1),
@@ -95,6 +100,18 @@ console.table(table);
   while (r.s < 1990)
     r.step(1 / 120, Math.max(-1, Math.min(1, -r.x * 0.52)), false);
   assert.ok(crashes > 0);
+}
+// On level road, only the assist follows a bend by itself.
+{
+  const drift = [true, false].map((assist) => {
+    const r = new Race();
+    r.assist = assist;
+    r.s = 690 - 16;
+    r.v = 14;
+    while (r.s < 690) r.step(1 / 120, 0, false);
+    return Math.abs(r.x);
+  });
+  assert.ok(drift[1] > drift[0] * 1.5, "Assist has no effect: " + drift);
 }
 // No opponent brakes for a bank or hits its edge.
 for (const level of ["Easy", "Normal", "Hard"]) {
