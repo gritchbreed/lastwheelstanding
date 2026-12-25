@@ -3,6 +3,7 @@ import {
   cart,
   scene,
   fitCart,
+  poseDriver,
   part,
   wheels,
   chassis,
@@ -236,6 +237,7 @@ export function workshop() {
       cart.position.set(0, 0.016, 0);
       cart.rotation.set(0, 0, 0);
       fitCart(draft);
+      poseDriver(0, 0);
       chassis.rotation.set(0, 0, 0);
       chassis.position.y = draft.diameter / 2 - 0.45;
       wheels.forEach((w) => {

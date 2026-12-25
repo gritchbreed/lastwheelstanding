@@ -823,7 +823,6 @@ for (const d of [-1, 1]) {
   wrap.rotation.x = 0.33;
   support.attach(wrap);
   sleeves.push(add(0x196065, d * 0.393, 1.3, -0.26, 0.149, 0.165, 0.508, ball));
-  add(0x513327, d * 0.356, 1.305, -0.694, 0.14, 0.14, 0.13, ball);
 }
 const spoiler = paint(add(white, 0, 1.625, 1.142, 1.91, 0.19, 0.324), enamel);
 spoiler.rotation.z = 0.037;
@@ -846,20 +845,30 @@ const hood = paint(add(white, 0, 1, -1.008, 1.38, 0.4, 0.67), enamel);
 inkEdge(hood);
 casing.push(hood);
 add(ink, 0, 1.122, 0.425, 1, 0.68, 0.18);
-const hub = add(
+const steeringWheel = new T.Group();
+chassis.add(steeringWheel);
+steeringWheel.position.set(0, 1.38, -0.64);
+steeringWheel.rotation.x = -0.24;
+const rimRadius = 0.312;
+part(
+  steeringWheel,
   ink,
   0,
-  1.32,
-  -0.703,
+  0,
+  0,
   1,
   1,
   1,
-  new T.TorusGeometry(0.312, 0.036, 8, 24),
+  new T.TorusGeometry(rimRadius, 0.036, 8, 24),
 );
-hub.rotation.x = 0.34;
-add(steel, 0, 1.32, -0.703, 0.604, 0.054, 0.06);
-add(steel, 0, 1.16, -0.78, 0.056, 0.39, 0.054).rotation.x = 0.35;
-add(yellow, 0, 1.32, -0.684, 0.086, 0.086, 0.05, ball);
+part(steeringWheel, steel, 0, 0, 0, 0.604, 0.054, 0.06);
+part(steeringWheel, steel, 0, -rimRadius / 2, 0, 0.056, rimRadius, 0.054);
+part(steeringWheel, yellow, 0, 0, 0.019, 0.086, 0.086, 0.05, ball);
+// Centre mark remains visible above the dashboard at small steering angles.
+part(steeringWheel, yellow, 0, rimRadius, 0, 0.056, 0.077, 0.077);
+const hands = [-1, 1].map((side) =>
+  part(steeringWheel, 0x513327, side * rimRadius, 0, 0, 0.14, 0.14, 0.13, ball),
+);
 decal(chassis, warning, 0, 0.98, -1.35, 1.27, 0.15).rotation.y = Math.PI;
 const smooth = new T.SphereGeometry(1, 32, 20);
 const torsoStart = chassis.children.length;
@@ -891,7 +900,7 @@ export const scarf = new T.Mesh(
   new T.MeshStandardMaterial({ color: 0xf53717, side: T.DoubleSide }),
 );
 chassis.add(scarf);
-// Pivot at the hips. Sleeves span moving shoulders and fixed grips.
+// Pivot at the hips. Sleeves connect the shoulders to the rotating grips.
 const driver = new T.Group();
 driver.position.set(0, 1.04, 0.035);
 const upperBody = chassis.children.slice(torsoStart);
@@ -900,15 +909,22 @@ for (const mesh of upperBody) driver.attach(mesh);
 const shoulder = new T.Vector3(),
   grip = new T.Vector3(),
   forward = new T.Vector3(0, 0, 1);
-export function poseDriver(lean: number, body = driver, arms = sleeves) {
+export function poseDriver(lean: number, steer: number, view = playerView) {
+  const { driver: body, steeringWheel: wheel, hands, sleeves } = view;
   body.rotation.z = -lean;
-  for (const sleeve of arms) {
-    const side = Math.sign(sleeve.position.x);
+  wheel.rotation.z = -steer * (Math.PI / 3);
+  for (let i = 0; i < sleeves.length; i++) {
+    const sleeve = sleeves[i];
+    const hand = hands[i];
+    const side = Math.sign(hand.position.x);
     shoulder
       .set(side * 0.36, 0.34, 0)
       .applyQuaternion(body.quaternion)
       .add(body.position);
-    grip.set(side * 0.356, 1.305, -0.694);
+    grip
+      .copy(hand.position)
+      .applyQuaternion(wheel.quaternion)
+      .add(wheel.position);
     sleeve.position.lerpVectors(grip, shoulder, 0.5);
     sleeve.scale.z = shoulder.distanceTo(grip) * 0.59;
     sleeve.quaternion.setFromUnitVectors(
@@ -1060,6 +1076,8 @@ export const playerView = {
   scratches,
   shadow,
   driver,
+  steeringWheel,
+  hands,
   sleeves,
 };
 export function makeRival() {
@@ -1091,6 +1109,8 @@ export function makeRival() {
     shadow: shade,
     chassis: get(chassis),
     driver: get(driver),
+    steeringWheel: get(steeringWheel),
+    hands: hands.map(get),
     sleeves: sleeves.map(get),
     wheels: wheels.map((w) => ({
       ...w,

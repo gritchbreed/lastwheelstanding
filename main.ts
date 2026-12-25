@@ -897,7 +897,7 @@ function place(race: Race, view: typeof playerView) {
     roll + Math.atan(race.tilt),
     "XYZ",
   );
-  poseDriver(race.driverLean, view.driver, view.sleeves);
+  poseDriver(race.driverLean, race.steering, view);
   chassis.rotation.z =
     race.bank + race.steering * Math.min(1, v / 14) * 0.095 * race.tuning.roll;
   chassis.rotation.x =
