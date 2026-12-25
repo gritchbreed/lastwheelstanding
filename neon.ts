@@ -7,6 +7,7 @@ import {
   isGentle,
   outside,
   reach,
+  pace,
   rise,
   elevation,
   pipe,
@@ -209,11 +210,11 @@ export function neonCity(kit: Kit) {
   ].map((map) => variant(cube, unlit(map)));
   const blades = (
     [
-      ["ラーメン", night.orange],
+      ["オニギリ", night.orange],
       ["ARCADE", night.cyan],
       ["カラオケ", night.pink],
       ["DONUT", night.lime],
-      ["レコード", night.violet],
+      ["ヤキニク", night.violet],
       ["SODA", night.cyan],
     ] as [string, number][]
   ).map(([word, color]) => ({
@@ -317,7 +318,7 @@ export function neonCity(kit: Kit) {
     prop(night.dark, s, x, 1.62, 1.5, 1.4, 0.12);
     for (const d of [-1, 1])
       prop(
-        isGentle(turn) ? night.cyan : night.lime,
+        isGentle(turn) ? night.cyan : pace(turn) < 1 ? night.pink : night.lime,
         s - 0.09,
         x,
         1.62 + d * 0.23,

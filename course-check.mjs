@@ -43,7 +43,7 @@ async function layout() {
   });
   for (let s = 0; s <= length + 100; s++) {
     assert.ok(Math.abs(m.heading(s)) < 0.75, "heading at " + s);
-    assert.ok(Math.abs(m.heading(s + 1) - m.heading(s)) < 0.08);
+    assert.ok(Math.abs(m.heading(s + 1) - m.heading(s)) < 0.1);
     assert.ok(Math.abs(m.grade(s + 1) - m.grade(s)) < 0.05, "grade at " + s);
   }
   // Ramps and obstacles keep away from the pipe, the fork and the banks.
@@ -126,6 +126,24 @@ async function layout() {
         false,
       );
   }
+  // The tightest bends are safe at their target speed but not at full speed.
+  for (const t of turns.filter((t) => m.pace(t) < 1))
+    for (const fast of [false, true]) {
+      const r = new Race();
+      const target = (r.tuning.target * m.pace(t)) / 3.6;
+      obstacles.forEach((_, i) => r.hits.add(i));
+      r.s = t - m.reach(t) - 5;
+      r.v = fast ? 30 : target;
+      let crashes = 0;
+      r.event = (e) => /CRASH|ROLL/.test(e) && crashes++;
+      while (r.s < t + m.reach(t) + 5)
+        r.step(
+          1 / 120,
+          Math.max(-1, Math.min(1, -r.x * 0.52 - r.vx * 0.15)),
+          !fast && r.v > target,
+        );
+      assert.equal(crashes > 0, fast, `Tight bend at ${t} m, fast: ${fast}`);
+    }
   // One side of each hay row is open and the other is not.
   for (const [s, side] of m.hayRows)
     for (const open of [true, false]) {

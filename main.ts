@@ -30,6 +30,7 @@ import {
   standard,
   cushionAt,
   nextBend,
+  pace,
   center,
   heading,
   length,
@@ -783,7 +784,7 @@ function draw(dt: number) {
   const choosing = !race.route && s > fork.start - 90 && s < fork.split;
   const next = nextBend(s, () => 7) ?? Infinity;
   const distance = next - s;
-  const limit = race.tuning.target;
+  const limit = Math.round(race.tuning.target * pace(next));
   const bank = banks.find((t) => t - s < 65 && s < t - 10);
   // The raised side of a bank needs no brakes.
   const warning =

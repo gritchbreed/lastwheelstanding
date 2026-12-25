@@ -14,6 +14,8 @@ export type Bend = {
   bank?: boolean;
   // Long enough to take without brakes.
   gentle?: boolean;
+  // Share of the usual corner speed, below 1 for a tighter bend.
+  pace?: number;
 };
 export type Course = {
   id: string;
@@ -176,13 +178,14 @@ const hills: Course = {
 };
 
 // A night run in three parts: a fast raised highway into the pipe, narrow
-// alleys with quick changes of direction, then stairs down to the harbour.
+// alleys with quick changes of direction, then stairs down to the harbour,
+// where the fast run ends in three very tight corners.
 const neon: Course = {
   id: "neon",
   name: "NEON DROP",
   theme: "neon",
-  length: 2100,
-  brakeWear: 3.2,
+  length: 2360,
+  brakeWear: 2.6,
   lead: 0.4,
   profile: [
     [0, 0.28],
@@ -212,8 +215,12 @@ const neon: Course = {
     [1704, 0.36],
     [1765, 0.36],
     [1790, 0.2],
-    [2020, 0.22],
-    [2100, 0.18],
+    [1975, 0.2],
+    [2010, 0.1],
+    [2180, 0.1],
+    [2230, 0.24],
+    [2310, 0.22],
+    [2360, 0.18],
   ],
   bends: [
     { at: 150, bend: -0.8, half: 70, gentle: true },
@@ -225,7 +232,10 @@ const neon: Course = {
     { at: 1075, bend: -0.9, half: 14 },
     { at: 1455, bend: 0.8, half: 14 },
     { at: 1865, bend: -0.9, half: 17, bank: true },
-    { at: 2020, bend: 0.5, half: 40, gentle: true },
+    { at: 2035, bend: 1.15, half: 12, pace: 0.8 },
+    { at: 2100, bend: -1.25, half: 12, pace: 0.8 },
+    { at: 2165, bend: 1.2, half: 12, pace: 0.8 },
+    { at: 2265, bend: -0.6, half: 45, gentle: true },
   ],
   ramps: [
     [1510, 1],
@@ -258,7 +268,9 @@ const neon: Course = {
     [1645, 3],
     [1745, -3],
     [1990, -3],
-    [2055, 3],
+    [2068, 3],
+    [2132, -3],
+    [2315, 3],
   ],
   hay: "FOAM",
 };

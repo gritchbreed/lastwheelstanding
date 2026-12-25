@@ -122,6 +122,8 @@ export const banks = turns.filter((t) => bendAt.get(t)!.bank);
 export const isBank = (turn: number) => banks.includes(turn);
 // Gentle bends need no brakes and no warning.
 export const isGentle = (turn: number) => !!bendAt.get(turn)?.gentle;
+// Share of the usual corner speed which a bend allows.
+export const pace = (turn: number) => bendAt.get(turn)?.pace ?? 1;
 // The next bend to prepare for, which is still ahead or less than a given
 // distance behind.
 export const nextBend = (s: number, behind = (t: number) => reach(t)) =>
@@ -1357,7 +1359,7 @@ export function driveCPU(
     cpu.v > speed &&
     at - s < Math.max(16, (cpu.v ** 2 - speed ** 2) / 26 + lead);
   const braking =
-    (!banked && slow(bend, limit, skill.lead)) ||
+    (!banked && slow(bend, limit * pace(bend), skill.lead)) ||
     (!!row && slow(row[0], limit + 3, 0));
   cpu.step(1 / 120, steer, braking);
 }
