@@ -754,7 +754,8 @@ const band = (
 ) => paint(add(white, x, y, z, w, h, d), tape);
 inkEdge(wood(0, 0.4, 0, 1.43, 0.17, 2.76));
 export const casing: T.Object3D[] = [];
-const tail = paint(add(white, 0, 0.835, 1.285, 1.56, 0.78, 0.11), cardboard);
+const bodyWidth = 1.56;
+const tail = paint(add(white, 0, 0.835, 1.285, bodyWidth, 0.78, 0.11), cardboard);
 inkEdge(tail);
 casing.push(tail);
 for (const y of [0.52, 1.17]) inkEdge(wood(0, y, 1.36, 1.68, 0.12, 0.12));
@@ -762,7 +763,7 @@ const number = decal(chassis, plate, -0.03, 0.845, 1.44, 0.77, 0.51, -0.092);
 tail.attach(number);
 const sleeves: T.Mesh[] = [];
 for (const d of [-1, 1]) {
-  const x = d * 0.73;
+  const x = d * (bodyWidth / 2 - 0.05);
   const rail = paint(add(white, x, 0.828, 0, 0.1, 0.77, 2.57), cardboard);
   inkEdge(rail);
   casing.push(rail);
@@ -975,18 +976,21 @@ for (const p of [null, ...wheels]) {
   shadow.add(mesh);
 }
 
-const bumper = add(ink, 0, 0.46, -1.45, 2.7, 0.14, 0.2);
-const ends = [-1, 1].map((d) =>
-  add(yellow, d * 1.28, 0.46, -1.45, 0.14, 0.15, 0.21),
-);
+const bumper = add(ink, 0, 0.46, -1.45, bodyWidth, 0.14, 0.2);
+const ends = [-1, 1].map((side) => ({
+  side,
+  cap: add(yellow, 0, 0.46, -1.45, 0.14, 0.15, 0.21),
+}));
 export function fitCart(p: import("./race").Spec) {
   const sx = p.width / 2.7,
     sz = p.length / 3.1;
   chassis.scale.set(sx, 1, sz);
-  bumper.scale.x = p.width / sx;
-  ends.forEach(
-    (m, i) => (m.position.x = ((i ? 1 : -1) * (p.width / 2 - 0.07)) / sx),
-  );
+  // Allow for full steering lock and 4 cm of clearance on each side.
+  const sweep = p.diameter * Math.sin((p.lock * Math.PI) / 180);
+  const clearWidth = p.track - p.tireWidth - sweep - 0.08;
+  bumper.scale.x = Math.min(bodyWidth, clearWidth / sx);
+  for (const { side, cap } of ends)
+    cap.position.x = side * (bumper.scale.x - cap.scale.x) / 2;
   axles.forEach((a, i) => {
     a.position.set(0, p.diameter / 2, ((i ? 1 : -1) * p.wheelbase) / 2);
     a.scale.x = p.track;
