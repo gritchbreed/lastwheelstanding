@@ -280,6 +280,9 @@ export const standard = Object.freeze({
   grip: 100,
   lock: 28,
   braking: 100,
+  brakeLife: 100,
+  drag: 100,
+  rolling: 100,
   spring: 100,
   damping: 100,
 });
@@ -295,7 +298,7 @@ export function dynamics(p: Spec) {
     Math.sqrt(balance);
   const grip =
     ((p.grip / 100) * Math.pow(p.tireWidth / standard.tireWidth, 0.27)) /
-    Math.max(1, roll * 0.86);
+    Math.sqrt(roll);
   const yaw =
     (massRatio * (standard.length ** 2 + standard.width ** 2)) /
     (p.length ** 2 + p.width ** 2);
@@ -313,7 +316,10 @@ export function dynamics(p: Spec) {
     yaw,
     brake,
     // Independent of mass, otherwise heavy karts are simply faster downhill.
-    drag: (0.00265 * p.width) / standard.width,
+    drag: 0.00265 * (p.drag / 100),
+    // The gravity used here already includes the standard rolling resistance.
+    rolling: 0.6 * (p.rolling / 100 - 1),
+    wear: brakeWearMultiplier / massRatio / (p.brakeLife / 100),
     spring: (p.spring / 100) * massRatio,
     damping: (p.damping / 100) * massRatio,
     edge: 6.65 + (standard.width - p.width) / 2,
@@ -918,13 +924,15 @@ export class Race {
         dt *
         ((this.roll && this.body > 0 ? 0 : drive) -
           this.tuning.drag * this.v ** 2 -
+          (down && this.v > 0 ? this.tuning.rolling : 0) -
           (shoulder && down ? 0.32 * this.v : 0));
     if (braking && down && this.brake > 0 && this.v > 0) {
       this.brake = Math.max(
         0,
         this.brake -
           // Stopping a heavier kart puts more energy into the brakes.
-          ((dt * brakeWearMultiplier) / this.tuning.massRatio) *
+          dt *
+            this.tuning.wear *
             Math.min(1, this.v / 2) *
             (1.8 + 0.0058 * this.v ** 2),
       );

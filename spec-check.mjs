@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Race, standard } from "./race.ts";
+import { Race, dynamics, standard } from "./race.ts";
 
 function sample(changes = {}) {
   const spec = { ...standard, ...changes };
@@ -24,6 +24,8 @@ function sample(changes = {}) {
   for (let i = 0; i < 10; i++) jump.step(1 / 120, 0, false);
   return {
     distance: brake.s,
+    worn: 100 - brake.brake,
+    speed: turn.v,
     drift: bend.x,
     x: turn.x,
     spin: turn.spin,
@@ -40,7 +42,10 @@ const cases = {
   durability: [150, "damage"],
   mass: [180, "distance"],
   length: [3.5, "yaw"],
-  width: [3, "distance"],
+  width: [3, "yaw"],
+  drag: [140, "speed"],
+  rolling: [180, "speed"],
+  brakeLife: [150, "worn"],
   front: [55, "x"],
   height: [0.86, "bank"],
   diameter: [0.75, "spin"],
@@ -57,3 +62,19 @@ for (const key of Object.keys(standard)) {
   console.log(key, metric, reference[metric].toFixed(4), result.toFixed(4));
   assert.ok(Math.abs(result - reference[metric]) > 1e-6, key);
 }
+// Values which only describe one effect must leave the others alone.
+{
+  const same = (changes, metrics) => {
+    const result = sample(changes);
+    for (const m of metrics)
+      assert.ok(Math.abs(result[m] - reference[m]) < 1e-9, m);
+  };
+  same({ width: 3 }, ["speed", "distance", "worn"]);
+  same({ brakeLife: 150 }, ["speed", "distance", "drift"]);
+}
+// Lower and wider karts grip better. Higher and narrower ones grip worse.
+const grip = (changes) => dynamics({ ...standard, ...changes }).grip;
+assert.equal(grip({}), 1);
+assert.ok(grip({ height: 0.5 }) > 1 && grip({ height: 0.8 }) < 1);
+assert.ok(grip({ track: 2.8 }) > 1 && grip({ track: 2.1 }) < 1);
+console.log("Separate effects passed");

@@ -26,7 +26,7 @@ try {
   assert.ok(!(await canvas.screenshot()).equals(rotated));
   await p.click("#defaults");
 
-  assert.equal(await p.locator("#setup input").count(), 15);
+  assert.equal(await p.locator("#setup input").count(), 18);
   await p.locator("#spec-wheelbase").press("End");
   assert.ok(await p.isDisabled("#apply"));
   await p.click("#defaults");
@@ -37,6 +37,22 @@ try {
   assert.equal(await p.inputValue("#spec-mass"), "200");
   await p.setViewportSize({ width: 390, height: 844 });
   await p.screenshot({ path: "test-output/spec-mobile.jpg" });
+  await p.click("#defaults");
+  await p.click("#apply");
+  // Older saved karts keep the drag which their width used to cause.
+  await p.evaluate(() => {
+    const old = JSON.parse(localStorage.getItem("boxcart.spec.v1"));
+    for (const key of ["drag", "rolling", "brakeLife"]) delete old[key];
+    localStorage.setItem(
+      "boxcart.spec.v1",
+      JSON.stringify({ ...old, width: 2.97, mass: 150 }),
+    );
+  });
+  await p.reload();
+  await p.click("#garage");
+  assert.equal(await p.inputValue("#spec-mass"), "150");
+  assert.equal(await p.inputValue("#spec-drag"), "110");
+  assert.equal(await p.inputValue("#spec-brakeLife"), "100");
   await p.click("#defaults");
   await p.click("#apply");
   // The steering assist is on at first and the choice is remembered.
