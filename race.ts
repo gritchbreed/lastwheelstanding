@@ -4,8 +4,8 @@ const inserted = 280;
 const later = (s: number) => (s > 1010 ? s + inserted : s);
 export const length = later(2020);
 // Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
-// runs out of brakes at about 71% of the course.
-const brakeWearMultiplier = 2.3;
+// runs out of brakes at about 64% of the course.
+const brakeWearMultiplier = 2.43;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with

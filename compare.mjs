@@ -77,7 +77,7 @@ for (const result of [
   run(true, 12),
   run(true, 20),
 ]) {
-  assert.ok(Math.abs(result.failure / length - 0.7125) < 0.005);
+  assert.ok(Math.abs(result.failure / length - 0.638) < 0.005);
   console.log(
     "Brake failure",
     Math.round(result.failure),
