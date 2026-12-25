@@ -34,6 +34,11 @@ import {
   length,
   grade,
   elevation,
+  banks,
+  isBank,
+  outside,
+  rise,
+  crossSlope,
   ground,
   ramps,
   rampSide,
@@ -51,6 +56,7 @@ import {
   makeRival,
   camera,
   overhead,
+  lean,
   cushion,
   cart,
   fitCart,
@@ -360,6 +366,7 @@ garage.addEventListener("close", () => {
   // Closing returns focus here. Release it so Enter starts the race.
   $("#garage").blur();
 });
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const views = ["chase", "high", "driver"] as const;
 let viewIndex = 0;
 function switchCamera() {
@@ -599,6 +606,9 @@ function draw(dt: number) {
   }
   viewAim *= Math.exp(-3.5 * dt);
   viewTrail *= Math.exp(-3.5 * dt);
+  // Stay the same distance above a banked road.
+  const lifted = (at: number, worldX: number) =>
+    rise(at, worldX - center(at, race.route));
   camera.position.set(
     px + trail(race.route) + viewTrail - 2.35 * intro + (preview ? 2.15 : 0),
     py +
@@ -612,6 +622,7 @@ function draw(dt: number) {
       y * 0.52,
     -s + back,
   );
+  camera.position.y += lifted(s - back, camera.position.x);
   camera.lookAt(
     aim(race.route) + viewAim + 3.55 * intro,
     elevation(s + 8) +
@@ -619,9 +630,13 @@ function draw(dt: number) {
       0.24 -
       (high ? 1.35 : 2.43 * intro) -
       speed * 0.15 +
-      y * 0.32,
+      y * 0.32 +
+      lifted(s + 8, aim(race.route)),
     -s - 8,
   );
+  // A slight roll shows the bank without turning the horizon too far.
+  if (!calm.matches)
+    camera.rotateZ(Math.atan(crossSlope(s, race.route ? 0 : x)) * 0.35);
   for (const span of overhead)
     span.group.visible = !high || span.s > s || span.s < s - back - 1;
   if (view === "driver") {
@@ -705,13 +720,17 @@ function draw(dt: number) {
   const next = turns.findIndex((t) => t > s - 7);
   const distance = turns[next] - s;
   const limit = race.tuning.target;
+  const bank = banks.find((t) => t - s < 65 && s < t - 10);
+  // Banks need no brakes.
   const warning =
+    !isBank(turns[next]) &&
     distance <
-    Math.max(
-      47,
-      v * 1.1 +
-        (v * v - (limit / 3.6) ** 2) / Math.max(3, 38 * race.tuning.brake - 12),
-    );
+      Math.max(
+        47,
+        v * 1.1 +
+          (v * v - (limit / 3.6) ** 2) /
+            Math.max(3, 38 * race.tuning.brake - 12),
+      );
   const urgent = warning && v * 3.6 > limit + 2;
   $("#notice").classList.toggle("urgent", playing && urgent);
   $("#notice").textContent = !playing
@@ -735,23 +754,26 @@ function draw(dt: number) {
               : "HAY! ◀ KEEP LEFT"
             : choosing
               ? "◀ JUMP   /   SLALOM ▶"
-              : ramp
-                ? rampSide(ramp) < 0
-                  ? "◀ JUMP   /   BYPASS ▶"
-                  : "◀ BYPASS   /   JUMP ▶"
-                : obstacles.some(
-                      ([t, , route]) =>
-                        isWall(t) &&
-                        route === race.route &&
-                        t > s &&
-                        t < s + 48,
-                    )
-                  ? "SMASH THROUGH!"
-                  : brake === 0
-                    ? "BRAKES GONE"
-                    : brake < 20
-                      ? "LOW BRAKES"
-                      : "";
+              : bank
+                ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
+                  "　BANK! NO BRAKES"
+                : ramp
+                  ? rampSide(ramp) < 0
+                    ? "◀ JUMP   /   BYPASS ▶"
+                    : "◀ BYPASS   /   JUMP ▶"
+                  : obstacles.some(
+                        ([t, , route]) =>
+                          isWall(t) &&
+                          route === race.route &&
+                          t > s &&
+                          t < s + 48,
+                      )
+                    ? "SMASH THROUGH!"
+                    : brake === 0
+                      ? "BRAKES GONE"
+                      : brake < 20
+                        ? "LOW BRAKES"
+                        : "";
   if (playing && choosing && body < 40)
     $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
   if (playing && ramp && body < 40 && !warning && time >= until)
@@ -874,7 +896,9 @@ function place(race: Race, view: typeof playerView) {
   const { s, x, y, v, vx, roll, time, body, brake } = race;
 
   const px = center(s, race.route) + x,
-    py = elevation(s),
+    // Rest both sides on a bank, which curves slightly under the kart.
+    half = race.spec.track / 2,
+    py = elevation(s) + (rise(s, x - half) + rise(s, x + half)) / 2,
     slope = grade(s),
     dir = heading(s, race.route);
 
@@ -897,6 +921,7 @@ function place(race: Race, view: typeof playerView) {
     roll + Math.atan(race.tilt),
     "XYZ",
   );
+  lean(cart, s, x);
   poseDriver(race.driverLean, race.steering, view);
   chassis.rotation.z =
     race.bank + race.steering * Math.min(1, v / 14) * 0.095 * race.tuning.roll;
@@ -932,6 +957,7 @@ function place(race: Race, view: typeof playerView) {
     -s,
   );
   shadow.rotation.set(tilt, yaw, 0, "XYZ");
+  lean(shadow, s, x);
   shadow.children.forEach(
     (m) =>
       ((m as T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>).material.opacity =

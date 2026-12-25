@@ -3,8 +3,9 @@
 const inserted = 280;
 const later = (s: number) => (s > 1010 ? s + inserted : s);
 export const length = later(2020);
-// Calibrated for the standard kart slowing to 58 km/h at each tight bend.
-const brakeWearMultiplier = 1.7;
+// Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
+// runs out of brakes at the hard stop after the last bank.
+const brakeWearMultiplier = 2;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with
@@ -84,7 +85,7 @@ function sample(values: number[], s: number) {
 export const grade = (s: number) => (s < 0 ? 0.22 : sample(grades, s));
 export const elevation = (s: number) =>
   s < 0 ? -s * 0.22 : sample(heights, s);
-export const ramps = [170, 465, 779, 965, 1280, 1560, 1810].map(later);
+export const ramps = [170, 465, 779, 965, 1280, 1595, 1810].map(later);
 // The road widens from start, divides at split, meets at join and is back to
 // its normal width at end. Route -1 has a jump. Route 1 has a slalom
 // and a cardboard wall, which costs about as much speed as the landing.
@@ -119,7 +120,8 @@ const rate = (f: (s: number) => number, s: number) => f(s + 0.5) - f(s - 0.5);
 export const rampsOn = (route: Route) =>
   route < 0 ? [fork.ramp] : route ? [] : ramps;
 export const rampSide = (r: number) =>
-  r === fork.ramp || ramps.indexOf(r) % 2 === 0 ? -1 : 1;
+  // The fast exit of the last bank runs wide to the right, so its ramp is left.
+  r === fork.ramp || r === ramps[5] || ramps.indexOf(r) % 2 === 0 ? -1 : 1;
 export const walls = [365, 840, 1150, 1480, 1940].map(later);
 export const isWall = (s: number) => s === fork.wall || walls.includes(s);
 // Rows of hay bales reach almost to the middle from alternating sides, so
@@ -142,7 +144,7 @@ const singles = [
   [430, 4],
   [556, -3],
   [717, 3],
-  [891, -2],
+  [891, -4],
   [940, 3],
   [1055, -3],
   [1093, 2],
@@ -150,8 +152,8 @@ const singles = [
   [1232, 3],
   [1340, -3],
   [1390, 3],
-  [1515, -3],
-  [1620, 3],
+  [1515, -4],
+  [1640, 3],
   [1710, -3],
   [1770, 3],
   [1860, -3],
@@ -199,28 +201,59 @@ export const boxes = obstacles.flatMap(([s, x, route, hay = 0], index) =>
 );
 // Each bend reverses the road's heading gradually over a fixed distance.
 export const turns = [
-  125, 274, 405, 551, 690, 889, 1040, 1200, 1370, 1530, 1690, 1875,
+  125, 274, 412, 551, 690, 889, 1040, 1200, 1370, 1532, 1690, 1875,
 ].map(later);
+// Banked bends turn as far as the others over twice the distance. The outside
+// rises like a bowl, so a kart which stays up there needs no brakes.
+export const banks = [turns[2], turns[5], turns[9]];
+export const isBank = (turn: number) => banks.includes(turn);
+export const reach = (turn: number) => (isBank(turn) ? 25 : 14);
+// Direction of the outside: -1 is left.
+export const outside = (turn: number) => (turns.indexOf(turn) % 2 ? 1 : -1);
+const bowl = { height: 4, inner: -4, rim: 7.9, back: 10.8, foot: 18 };
+const bankEnd = 44;
+export const bankAt = (s: number) =>
+  banks.find((t) => Math.abs(s - t) < bankEnd);
+const ease = (u: number) =>
+  0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)));
+// Height of a bank above the road's own grade, x metres from the centre line.
+// Behind the rim is a flat terrace for the crowd, then a slope to the ground.
+export function rise(s: number, x: number) {
+  const turn = bankAt(s);
+  if (turn === undefined) return 0;
+  const u = x * outside(turn);
+  if (u <= bowl.inner) return 0;
+  const curve =
+    Math.min(1, (u - bowl.inner) / (bowl.rim - bowl.inner)) ** 2 *
+    (1 - ease((u - bowl.back) / (bowl.foot - bowl.back)));
+  return bowl.height * ease((bankEnd - Math.abs(s - turn)) / 26) * curve;
+}
+export const crossSlope = (s: number, x: number) =>
+  rise(s, x + 0.5) - rise(s, x - 0.5);
 export const limit = 58;
 export function center(s: number, route: Route = 0) {
   let x = 0;
   for (const [i, t] of turns.entries()) {
-    const d = s - t;
-    if (d < -14) break;
-    const a = Math.min(14, d);
+    const d = s - t,
+      half = reach(t);
+    if (d < -half) break;
+    const a = Math.min(half, d);
     x +=
       (i % 2 ? -1 : 1) *
       0.52 *
       (a +
-        14 -
-        (Math.cos((a * Math.PI) / 28) * 28) / Math.PI +
-        2 * Math.max(0, d - 14));
+        half -
+        (Math.cos((a * Math.PI) / (2 * half)) * 2 * half) / Math.PI +
+        2 * Math.max(0, d - half));
   }
   const u = Math.max(0, Math.min(44, s - 22));
   return x - 0.52 * ((u * u) / 88 + Math.max(0, s - 66)) + offset(s, route);
 }
 export const heading = (s: number, route: Route = 0) =>
   center(s + 0.5, route) - center(s - 0.5, route);
+// Height of the road including banks, for loose items in world coordinates.
+export const surface = (s: number, worldX: number) =>
+  elevation(s) + (bankAt(s) === undefined ? 0 : rise(s, worldX - center(s)));
 export function ground(s: number, side = 0, route: Route = 0) {
   for (const r of rampsOn(route))
     if (side === rampSide(r) && s >= r - 9 && s <= r)
@@ -870,7 +903,8 @@ export class Race {
       this.lastRollS = this.s;
     }
     const down = this.grounded;
-    const slope = grade(this.s);
+    // Climbing into a bank costs speed, and leaving it gives the speed back.
+    const slope = grade(this.s) - rate((s) => rise(s, this.x), this.s);
     // Keep a little assisted roll if the kart stalls on the uphill.
     const gravity = (21.64 * slope) / Math.hypot(1, slope);
     const drive = Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
@@ -913,9 +947,19 @@ export class Race {
       (dt * this.v * Math.hypot(1, heading(this.s, this.route), slope)) /
       this.tuning.radius;
     // The road bends underneath the cart. Lateral tire force is finite even at full lock.
-    const demand = curve * this.v ** 2;
+    // A bank leans the kart into the bend and carries part of that force.
+    const tilted = crossSlope(this.s, this.x);
+    const demand =
+      curve * this.v ** 2 + (down ? (20 * tilted) / (1 + tilted ** 2) : 0);
+    // Speed presses the kart into the bank, which adds grip on the high line.
+    const pressed =
+      1 +
+      Math.max(0, (-tilted * curve * this.v ** 2) / Math.hypot(1, tilted)) / 20;
     const grip = down
-      ? this.tuning.grip * (shoulder ? 13 : 24) * (1 - 0.72 * this.recovery)
+      ? this.tuning.grip *
+        (shoulder && !tilted ? 13 : 24) *
+        pressed *
+        (1 - 0.72 * this.recovery)
       : 0;
     const fronts =
       Number(this.wheels[0].attached) + Number(this.wheels[1].attached);
@@ -926,9 +970,10 @@ export class Race {
         (this.pull * 6 +
           Math.sin(this.s * 0.22) * 13 +
           Math.sin(this.s * 0.54) * 6);
+    // The slope of a bank also helps to steer the kart around the bend.
     const response =
       wobble +
-      0.65 * demand +
+      (0.65 + 0.35 * Math.min(1, Math.abs(tilted) / 0.3)) * demand +
       control * this.steering * this.tuning.steer * Math.min(29, this.v * 2.8) -
       this.vx * (this.body ? 3.7 : 1.95) * (2 - this.tuning.balance) +
       this.skid * this.v * 2;
@@ -997,7 +1042,7 @@ export class Race {
 
 // CPU uses the same inputs and fixed timestep as a human.
 export const levels = {
-  Easy: { limit: 22, lead: 17, gain: 0.39, look: 38, health: 100 },
+  Easy: { limit: 23, lead: 16, gain: 0.42, look: 42, health: 90 },
   Normal: { limit: 24, lead: 15, gain: 0.49, look: 52, health: 64 },
   Hard: { limit: 31, lead: 6, gain: 0.55, look: 60, health: 46 },
 };
@@ -1012,7 +1057,7 @@ export function driveCPU(
   const skill = levels[level];
   if (cpu.gameOver || cpu.result) return;
   const s = cpu.s;
-  const bendIndex = turns.findIndex((t) => t > s - 14);
+  const bendIndex = turns.findIndex((t) => t > s - reach(t));
   const bend = turns[bendIndex] ?? Infinity;
   const ramp = rampsOn(cpu.route).find((t) => t > s - 10 && t < s + skill.look);
   const close =
@@ -1031,6 +1076,9 @@ export function driveCPU(
   }
   // Aim inside the bend early to leave room for drift at higher entry speeds.
   if (level === "Hard" && bend - s < 48) target = bendIndex % 2 ? -4 : 4;
+  // Ride the outside of a bank, away from the crate on its inside.
+  const banked = isBank(bend);
+  if (banked && bend - s < 48 && !close) target = 2.5 * outside(bend);
   const row = hayRows.find(([t]) => t > s - 2.4 && t < s + skill.look);
   if (row) target = hayGap(row[1]);
   target = Math.max(-4, Math.min(4, target));
@@ -1050,7 +1098,8 @@ export function driveCPU(
     cpu.v > speed &&
     at - s < Math.max(16, (cpu.v ** 2 - speed ** 2) / 26 + lead);
   const braking =
-    slow(bend, limit, skill.lead) || (!!row && slow(row[0], limit + 3, 0));
+    (!banked && slow(bend, limit, skill.lead)) ||
+    (!!row && slow(row[0], limit + 3, 0));
   cpu.step(1 / 120, steer, braking);
 }
 

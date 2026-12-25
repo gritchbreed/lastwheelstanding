@@ -15,6 +15,7 @@ import {
   spread,
   hayRows,
   hayGap,
+  isBank,
 } from "./race.ts";
 
 // Hold the same lane with identical steering feedback for both runs.
@@ -24,7 +25,7 @@ function run(brake, hold = 1, route = 1) {
     frame = 0;
   const r = new Race();
   while (!r.gameOver && r.s < length && r.time < 140) {
-    const turn = turns.find((t) => t > r.s - 14) ?? Infinity;
+    const turn = turns.find((t) => !isBank(t) && t > r.s - 14) ?? Infinity;
     const ramp = rampsOn(r.route).find((t) => t - r.s < 40 && t > r.s - 4);
     const row = hayRows.find(([t]) => t - r.s < 40 && t > r.s - 2.4);
     // Follow one side while the road divides, then return to the centre.
@@ -76,7 +77,7 @@ for (const result of [
   run(true, 12),
   run(true, 20),
 ]) {
-  assert.ok(Math.abs(result.failure / length - 0.7655) < 0.005);
+  assert.ok(Math.abs(result.failure / length - 0.825) < 0.005);
   console.log(
     "Brake failure",
     Math.round(result.failure),

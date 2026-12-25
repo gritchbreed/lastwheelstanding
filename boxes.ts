@@ -6,6 +6,10 @@ import {
   length,
   elevation,
   heading,
+  bankAt,
+  crossSlope,
+  rise,
+  surface,
   type Race,
 } from "./race";
 import type { Group } from "three";
@@ -17,10 +21,31 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   // One continuous collision surface sampled from the rendered road.
   const vertices: number[] = [],
     triangles: number[] = [];
+  let before = 0;
   for (let s = -16; s <= length + 100; s++) {
-    const i = vertices.length / 3;
-    for (const x of [-400, 400]) vertices.push(x, elevation(s), -s);
-    if (i) triangles.push(i - 2, i - 1, i, i, i - 1, i + 1);
+    const row = vertices.length / 3;
+    const across = [-400, 400];
+    // Banks need finer steps across the road.
+    if (bankAt(s) !== undefined)
+      across.splice(
+        1,
+        0,
+        ...Array.from({ length: 39 }, (_, i) => center(s) + i - 19),
+      );
+    for (const x of across) vertices.push(x, surface(s, x), -s);
+    if (row) {
+      const size = across.length;
+      // Only the two outer corners match where a bank begins or ends.
+      const steps = size === before ? size - 1 : 1;
+      for (let i = 0; i < steps; i++) {
+        const a = row - before + i,
+          b = steps > 1 ? a + 1 : row - 1,
+          c = row + i,
+          d = steps > 1 ? c + 1 : row + size - 1;
+        triangles.push(a, b, c, c, b, d);
+      }
+    }
+    before = across.length;
   }
   world.createCollider(
     R.ColliderDesc.trimesh(
@@ -98,7 +123,8 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
       if ((item.ignoreUntil.get(race) ?? 0) > race.time) continue;
       const c = world.getCollider(handle);
       const p = c.translation();
-      const low = p.y - elevation(-p.z) < (item.kind === "tire" ? 0.8 : 1.05);
+      const low =
+        p.y - surface(-p.z, p.x) < (item.kind === "tire" ? 0.8 : 1.05);
       const offset = p.x - center(-p.z, race.route) - race.x;
       if (
         race.strikeDebris(
@@ -182,18 +208,23 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
       return true;
     };
   }
-  function step(race: Race, cpu?: Race) {
-    if (cpu)
-      rival.setNextKinematicTranslation({
-        x: center(cpu.s, cpu.route) + cpu.x,
-        y: elevation(cpu.s) + cpu.y + 0.72,
-        z: -cpu.s,
-      });
-    cart.setNextKinematicTranslation({
-      x: center(race.s, race.route) + race.x,
-      y: elevation(race.s) + race.y + 0.72,
-      z: -race.s,
+  function follow(body: R.RigidBody, { s, x, y, route }: Race) {
+    body.setNextKinematicTranslation({
+      x: center(s, route) + x,
+      y: elevation(s) + rise(s, x) + y + 0.72,
+      z: -s,
     });
+    const half = Math.atan(crossSlope(s, x)) / 2;
+    body.setNextKinematicRotation({
+      x: 0,
+      y: 0,
+      z: Math.sin(half),
+      w: Math.cos(half),
+    });
+  }
+  function step(race: Race, cpu?: Race) {
+    if (cpu) follow(rival, cpu);
+    follow(cart, race);
     world.timestep = 1 / 120;
     playerHits.clear();
     cpuHits.clear();

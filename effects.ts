@@ -1,8 +1,9 @@
 import * as T from "three";
-import { scene, cart, camera } from "./scene";
+import { scene, cart, camera, lean } from "./scene";
 import {
   center,
   elevation,
+  surface,
   grade,
   heading,
   length,
@@ -140,7 +141,8 @@ export function burst(
     blast.visible = true;
     blast.position.copy(origin);
     blast.position.y += 0.35;
-    blast.rotation.x = -Math.atan(grade(r.s));
+    blast.rotation.set(-Math.atan(grade(r.s)), 0, 0);
+    lean(blast, r.s, r.x);
     flare.position
       .set(0, 1.3, 0)
       .applyEuler(blast.rotation)
@@ -213,12 +215,10 @@ export function rush(r: Race, dt: number) {
     const s = Math.min(length + 100, r.s + 14 + Math.random() * 26);
     // Stay outside the lanes so the next bend remains visible.
     const side = Math.random() < 0.5 ? -1 : 1;
-    f.p.set(
+    const x =
       center(s, r.route) +
-        side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : spread(s))),
-      elevation(s) + 0.7 + Math.random() * 4.2,
-      -s,
-    );
+      side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : spread(s)));
+    f.p.set(x, surface(s, x) + 0.7 + Math.random() * 4.2, -s);
     f.v.set(-heading(s, r.route), grade(s), 1).multiplyScalar(8 + speed * 10);
     f.size.set(0.045, 0.045, 1.4 + speed * 2.6);
     f.color.setHex(0xfff8df);
@@ -233,11 +233,8 @@ export function rush(r: Race, dt: number) {
     const f = next();
     const side = Math.random() < 0.5 ? -1 : 1;
     const s = r.s - r.spec.wheelbase / 2;
-    f.p.set(
-      center(s, r.route) + r.x + (side * r.spec.track) / 2,
-      elevation(s) + 0.12,
-      -s,
-    );
+    const x = center(s, r.route) + r.x + (side * r.spec.track) / 2;
+    f.p.set(x, surface(s, x) + 0.12, -s);
     f.v.set(
       side * Math.random() * 2.4,
       1 + Math.random() * 2.6 - grade(s) * r.v * 0.6,
@@ -278,7 +275,7 @@ export function updateFx(dt: number) {
     f.v.y -= f.gravity * dt;
     f.p.addScaledVector(f.v, dt);
     if (f.bounce) {
-      const floor = elevation(Math.min(length + 140, -f.p.z)) + 0.08;
+      const floor = surface(Math.min(length + 140, -f.p.z), f.p.x) + 0.08;
       if (f.p.y < floor) {
         f.p.y = floor;
         // Reflect relative to the slope so the panel keeps rolling downhill.

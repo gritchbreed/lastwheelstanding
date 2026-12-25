@@ -19,6 +19,13 @@ import * as T from "three";
 import type { Fan } from "./crowd";
 import {
   turns,
+  banks,
+  bankAt,
+  isBank,
+  outside,
+  reach,
+  rise,
+  crossSlope,
   cushionAt,
   center,
   ground,
@@ -30,6 +37,7 @@ import {
   spread,
   type Route,
   grade,
+  heading,
   elevation,
 } from "./race";
 export const scene = new T.Scene(),
@@ -127,6 +135,20 @@ let seed = 71;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 // Scenery is placed relative to this line. The fork swaps it for each route.
 let line = (s: number) => center(s);
+// Tilt an object standing on the road's grade to match a bank.
+const level = new T.Vector3(),
+  normal = new T.Vector3(),
+  tiltBy = new T.Quaternion();
+export function lean(o: T.Object3D, s: number, x: number) {
+  if (bankAt(s) === undefined) return;
+  const across = crossSlope(s, x);
+  // Height along the world's z axis, where the centre line moves sideways.
+  const along =
+    rise(s + 0.5, x) - rise(s - 0.5, x) - across * heading(s) - grade(s);
+  level.set(0, 1, -grade(s)).normalize();
+  normal.set(-across, 1, along).normalize();
+  o.quaternion.premultiply(tiltBy.setFromUnitVectors(level, normal));
+}
 const batches = new Map<T.BufferGeometry, [T.Matrix4, T.Color][]>();
 function prop(
   c: number,
@@ -140,9 +162,15 @@ function prop(
   tilt = 0,
 ) {
   const m = new T.Object3D();
-  m.position.set(line(s) + x, y + elevation(s), -s);
+  // Low items beside a bank lean with it. Posts and flags stay upright.
+  const angle = y < 2.5 && Math.abs(x) < 7.9 ? Math.atan(crossSlope(s, x)) : 0;
+  m.position.set(
+    line(s) + x - Math.sin(angle) * y,
+    elevation(s) + rise(s, x) + Math.cos(angle) * y,
+    -s,
+  );
   m.scale.set(w, h, d);
-  m.rotation.z = tilt;
+  m.rotation.z = tilt + angle;
   m.updateMatrix();
   if (!batches.has(g)) batches.set(g, []);
   batches.get(g)!.push([m.matrix, new T.Color(c)]);
@@ -181,20 +209,43 @@ function strip(
   dh = 0,
 ) {
   const col = new T.Color(c);
-  for (const [s, x] of [
-    [a, l],
-    [a, r],
-    [b, l],
-    [b, l],
-    [a, r],
-    [b, r],
-  ]) {
-    verts.push(line(s) + x, h + elevation(s) + (s === b ? dh : 0), -s);
-    cols.push(col.r, col.g, col.b);
-  }
+  const cuts = [l, r];
+  // Follow the curved surface of a bank in steps of one metre.
+  if (bankAt(a) !== undefined || bankAt(b) !== undefined)
+    for (let x = Math.max(-19, Math.floor(l) + 1); x < Math.min(19, r); x++)
+      cuts.splice(-1, 0, x);
+  for (let i = 1; i < cuts.length; i++)
+    for (const [s, x] of [
+      [a, cuts[i - 1]],
+      [a, cuts[i]],
+      [b, cuts[i - 1]],
+      [b, cuts[i - 1]],
+      [a, cuts[i]],
+      [b, cuts[i]],
+    ]) {
+      verts.push(
+        line(s) + x,
+        h + elevation(s) + rise(s, x) + (s === b ? dh : 0),
+        -s,
+      );
+      cols.push(col.r, col.g, col.b);
+    }
 }
 function pave(s: number, dashes = true) {
   strip(s, s + 1, -5.6, 5.6, 0, 0x615956);
+  // Planks cover the raised side of a bank.
+  const bank = bankAt(s);
+  if (bank !== undefined && Math.abs(s + 0.5 - bank) < 36) {
+    const side = outside(bank);
+    strip(
+      s,
+      s + 1,
+      side > 0 ? 1 : -5.6,
+      side > 0 ? 5.6 : -1,
+      0.014,
+      s % 2 ? 0x9c7048 : 0x8a603b,
+    );
+  }
   if (dashes && s % 6 < 3) strip(s, s + 1, -0.065, 0.065, 0.018, white);
 }
 for (let s = -16; s < length + 100; s++) {
@@ -212,7 +263,7 @@ for (let s = -16; s < length + 100; s++) {
     continue;
   }
   pave(s);
-  const bend = turns.find((t) => t - s > 20 && t - s <= 55);
+  const bend = turns.find((t) => !isBank(t) && t - s > 20 && t - s <= 55);
   if (bend && (bend - s) % 8 === 0) {
     for (const d of [-1, 1])
       strip(
@@ -289,20 +340,22 @@ function roadside(s: number, side: number) {
       0.025,
       0.22,
     );
-  if (s % 4 === 0 && turns.some((t) => Math.abs(t - s) < 15)) {
-    prop(ink, s, side * 7.25, 1.48, 1.25, 1.18, 0.12);
-    const direction = turns.findIndex((t) => Math.abs(t - s) < 15) % 2 ? -1 : 1;
+  const turn = turns.find((t) => Math.abs(t - s) <= reach(t));
+  if (turn !== undefined && s % 4 === 0) {
+    // Stand further back on a bank, where karts pass close to the edge.
+    const x = side * (isBank(turn) && side === outside(turn) ? 8.05 : 7.25);
+    prop(ink, s, x, 1.48, 1.25, 1.18, 0.12);
     for (const d of [-1, 1])
       prop(
         yellow,
         s - 0.09,
-        side * 7.25,
+        x,
         1.48 + d * 0.195,
         0.68,
         0.21,
         0.16,
         cube,
-        -d * direction * 0.61,
+        d * outside(turn) * 0.61,
       );
   }
   if (s % 4 === 0) {
@@ -501,6 +554,25 @@ for (const r of [...ramps, fork.ramp]) {
   }
 }
 line = (s) => center(s);
+// Painted arrows sweep along the raised side of each bank.
+for (const t of banks) {
+  const side = outside(t);
+  for (let s = t - 36; s < t + 34; s += 6)
+    for (let i = 0; i < 24; i++) {
+      // Narrow steps form one smooth arrow pointing downhill.
+      const from = side * (1.6 + i * 0.15),
+        to = from + side * 0.15,
+        ahead = 1.8 - Math.abs(i - 11.5) * 0.15;
+      strip(
+        s + ahead,
+        s + ahead + 1.1,
+        Math.min(from, to),
+        Math.max(from, to),
+        0.026,
+        yellow,
+      );
+    }
+}
 for (let s = 570; s < 610; s += 0.5)
   strip(
     s,
