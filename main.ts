@@ -39,6 +39,8 @@ import {
   outside,
   rise,
   crossSlope,
+  pipe,
+  pipeAt,
   ground,
   ramps,
   rampSide,
@@ -616,7 +618,9 @@ function draw(dt: number) {
   // route. Carry the difference over and let it fade to keep the view smooth.
   const aim = (route: Route) =>
     center(s + 8, route) +
-    (preview ? 0 : (x + offset(s, race.route) - offset(s, route)) * 0.66);
+    (preview
+      ? 0
+      : (race.pose.across + offset(s, race.route) - offset(s, route)) * 0.66);
   const trail = (route: Route) => -heading(s, route) * back * 0.78;
   if (race.route !== viewRoute) {
     if (playing && time) {
@@ -655,6 +659,30 @@ function draw(dt: number) {
       lifted(s + 8, aim(race.route)),
     -s - 8,
   );
+  // In the pipe the camera stays near the middle and upright, so the kart is
+  // seen going round. Turning the view with it would make players sick.
+  const inside = pipeAt(s);
+  if (inside) {
+    const { across, up } = race.pose;
+    // Far enough back to see the kart on the floor and on the ceiling.
+    const far = back + 4;
+    viewPipe
+      .set(
+        center(s - far) + across * 0.3,
+        elevation(s - far) + 4 + up * 0.27,
+        -s + far,
+      )
+      .sub(camera.position);
+    camera.position.addScaledVector(viewPipe, inside);
+    viewPipe.set(
+      center(s + 8) + across * 0.55,
+      elevation(s + 8) + 2 + up * 0.5,
+      -s - 8,
+    );
+    const facing = camera.quaternion.clone();
+    camera.lookAt(viewPipe);
+    camera.quaternion.slerpQuaternions(facing, camera.quaternion, inside);
+  }
   // A slight roll shows the bank without turning the horizon too far.
   if (!calm.matches)
     camera.rotateZ(Math.atan(crossSlope(s, race.route ? 0 : x)) * 0.35);
@@ -775,26 +803,34 @@ function draw(dt: number) {
               : "HAY! ◀ KEEP LEFT"
             : choosing
               ? "◀ JUMP   /   SLALOM ▶"
-              : bank
-                ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
-                  "　BANK! RIDE HIGH"
-                : ramp
-                  ? rampSide(ramp) < 0
-                    ? "◀ JUMP   /   BYPASS ▶"
-                    : "◀ BYPASS   /   JUMP ▶"
-                  : obstacles.some(
-                        ([t, , route]) =>
-                          isWall(t) &&
-                          route === race.route &&
-                          t > s &&
-                          t < s + 48,
-                      )
-                    ? "SMASH THROUGH!"
-                    : brake === 0
-                      ? "BRAKES GONE"
-                      : brake < 20
-                        ? "LOW BRAKES"
-                        : "";
+              : playing &&
+                  s > pipe.start - 70 &&
+                  s < pipe.end - 55 &&
+                  !race.loops &&
+                  Math.abs(race.pose.angle) < 0.7
+                ? v * 3.6 > 120
+                  ? "◀ HOLD A TURN TO LOOP ▶"
+                  : "TOO SLOW TO LOOP! STAY LOW"
+                : bank
+                  ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
+                    "　BANK! RIDE HIGH"
+                  : ramp
+                    ? rampSide(ramp) < 0
+                      ? "◀ JUMP   /   BYPASS ▶"
+                      : "◀ BYPASS   /   JUMP ▶"
+                    : obstacles.some(
+                          ([t, , route]) =>
+                            isWall(t) &&
+                            route === race.route &&
+                            t > s &&
+                            t < s + 48,
+                        )
+                      ? "SMASH THROUGH!"
+                      : brake === 0
+                        ? "BRAKES GONE"
+                        : brake < 20
+                          ? "LOW BRAKES"
+                          : "";
   if (playing && choosing && body < 40)
     $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
   if (playing && ramp && body < 40 && !warning && time >= until)
@@ -912,14 +948,18 @@ worldReady.then((w) => {
 });
 requestAnimationFrame(loop);
 
+const alongRoad = new T.Vector3(),
+  viewPipe = new T.Vector3(),
+  curled = new T.Quaternion();
 function place(race: Race, view: typeof playerView) {
   const { cart, chassis, wheels, shadow, panels, casing, scratches } = view;
   const { s, x, y, v, vx, roll, time, body, brake } = race;
 
-  const px = center(s, race.route) + x,
+  const { across, up, angle } = race.pose;
+  const px = center(s, race.route) + across,
     // Rest both sides on a bank, which curves slightly under the kart.
     half = race.spec.track / 2,
-    py = elevation(s) + (rise(s, x - half) + rise(s, x + half)) / 2,
+    py = elevation(s) + (rise(s, x - half) + rise(s, x + half)) / 2 + up,
     slope = grade(s),
     dir = heading(s, race.route);
 
@@ -931,9 +971,15 @@ function place(race: Race, view: typeof playerView) {
     -race.skid - Math.atan2(dir + vx / Math.max(10, v), Math.hypot(1, slope));
   const inFlight = gap > 0.015;
 
+  const lift =
+    y +
+    (onRamp ? 0.04 : 0) +
+    // Sliding on the roof, the driver's helmet stays above the road.
+    Math.abs(Math.sin(roll / 2)) * (race.roof ? 2.2 : 1.42);
+  // Up means away from the wall inside the pipe.
   cart.position.set(
-    px,
-    py + y + (onRamp ? 0.04 : 0) + Math.abs(Math.sin(roll / 2)) * 1.42,
+    px - Math.sin(angle) * lift,
+    py + Math.cos(angle) * lift,
     -s,
   );
   cart.rotation.set(
@@ -943,6 +989,9 @@ function place(race: Race, view: typeof playerView) {
     "XYZ",
   );
   lean(cart, s, x);
+  // Turn round the road's own direction, before the kart's heading.
+  curled.setFromAxisAngle(alongRoad.set(-dir, slope, 1).normalize(), angle);
+  cart.quaternion.premultiply(curled);
   poseDriver(race.driverLean, race.steering, view);
   chassis.rotation.z =
     race.bank + race.steering * Math.min(1, v / 14) * 0.095 * race.tuning.roll;
@@ -970,15 +1019,18 @@ function place(race: Race, view: typeof playerView) {
       : 0;
     rotor.rotation.x = -race.spin;
   }
+  const above =
+    ground(s, onRamp ? Math.sign(x) : 0, race.route) +
+    (onRamp || (s >= 570 && s <= 610) ? 0.077 : 0.058);
+  shadow.visible = !race.falling;
   shadow.position.set(
-    px,
-    py +
-      ground(s, onRamp ? Math.sign(x) : 0, race.route) +
-      (onRamp || (s >= 570 && s <= 610) ? 0.077 : 0.058),
+    px - Math.sin(angle) * above,
+    py + Math.cos(angle) * above,
     -s,
   );
   shadow.rotation.set(tilt, yaw, 0, "XYZ");
   lean(shadow, s, x);
+  shadow.quaternion.premultiply(curled);
   shadow.children.forEach(
     (m) =>
       ((m as T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>).material.opacity =

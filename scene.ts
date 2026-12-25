@@ -21,6 +21,10 @@ import {
   turns,
   banks,
   bankAt,
+  pipe,
+  pipeAt,
+  pipeHalf,
+  curl,
   isBank,
   outside,
   reach,
@@ -283,6 +287,7 @@ flush();
 export const overhead: { s: number; group: T.Group }[] = [];
 for (let s = 20; s < length + 100; s += 72) {
   if (s >= fork.start && s < fork.end) continue;
+  if (s > pipe.start - 12 && s < pipe.end + 4) continue;
   const group = new T.Group();
   scene.add(group);
   overhead.push({ s, group });
@@ -600,6 +605,87 @@ for (let s = 570; s < 610; s += 0.5)
   sign(nose, "◀  ▶", 0, 2.3, 0.1, 3.4, 1.3, "#ffbd09", "#192137");
   for (const d of [-1, 1])
     paint(part(nose, ink, d * 1.4, 1.2, 0, 0.16, 2.6, 0.16), timber);
+}
+{
+  // The pipe is one sheet of planks, bent by the same function as the physics.
+  const points: number[] = [],
+    tints: number[] = [];
+  const around = 56,
+    step = 0.5;
+  for (let s = pipe.start; s < pipe.end; s += step)
+    for (let i = 0; i < around; i++) {
+      const u = (i + 0.5) / around - 0.5;
+      const hoop = (s - pipe.start) % 8 < 1;
+      const color = new T.Color(
+        hoop
+          ? Math.floor((s - pipe.start) / 8) % 2
+            ? 0xe83c19
+            : 0x00877f
+          : i % 2
+            ? 0xb98350
+            : 0xa8733f,
+      );
+      // Daylight from above. The material itself is unlit.
+      color.multiplyScalar(0.72 + 0.28 * Math.cos(u * 2 * Math.PI));
+      const corner = (at: number, k: number) => {
+        const { across, up } = curl(
+          at,
+          (k / around - 0.5) * 2 * pipeHalf(at, 5.6),
+        );
+        return [center(at) + across, elevation(at) + up + 0.03, -at];
+      };
+      const [a, b, c, d] = [
+        corner(s, i),
+        corner(s, i + 1),
+        corner(s + step, i),
+        corner(s + step, i + 1),
+      ];
+      points.push(...a, ...b, ...c, ...c, ...b, ...d);
+      for (let n = 0; n < 6; n++) tints.push(color.r, color.g, color.b);
+    }
+  // A yellow line each way spirals once round the wall to show the way.
+  const gold = new T.Color(yellow);
+  for (const side of [-1, 1])
+    for (let i = 0; i < 120; i++) {
+      const corner = (n: number, edge: number) => {
+        const s = pipe.start + 24 + n * 0.5;
+        const { across, up, angle } = curl(
+          s,
+          side * ((n / 120) * 2 * Math.PI * pipe.radius + edge * 0.16),
+        );
+        return [
+          center(s) + across - Math.sin(angle) * 0.05,
+          elevation(s) + up + Math.cos(angle) * 0.05,
+          -s,
+        ];
+      };
+      const [a, b, c, d] = [
+        corner(i, -1),
+        corner(i, 1),
+        corner(i + 1, -1),
+        corner(i + 1, 1),
+      ];
+      points.push(...a, ...b, ...c, ...c, ...b, ...d);
+      for (let n = 0; n < 6; n++) tints.push(gold.r, gold.g, gold.b);
+    }
+  const shape = new T.BufferGeometry();
+  shape.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  shape.setAttribute("color", new T.Float32BufferAttribute(tints, 3));
+  scene.add(
+    new T.Mesh(
+      shape,
+      new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
+    ),
+  );
+  const s = pipe.start - 3;
+  const gantry = new T.Group();
+  overhead.push({ s, group: gantry });
+  gantry.position.set(center(s), elevation(s), -s);
+  scene.add(gantry);
+  for (const side of [-1, 1])
+    paint(part(gantry, ink, side * 7.6, 3.6, 0, 0.45, 7.2, 0.45), timber);
+  paint(part(gantry, ink, 0, 7.1, -0.1, 15.6, 0.3, 0.4), warning);
+  sign(gantry, "◀ THE PIPE ▶", 0, 6.2, 0.16, 9, 1.6, "#df3a22", "#fff9df");
 }
 for (const s of [14, length]) {
   for (let j = 0; j < 3; j++)

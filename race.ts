@@ -1,10 +1,10 @@
 // The fork adds 280 m in the middle of the course. Positions after it are
-// written as on the original 2020 m course and moved by later().
-const inserted = 280;
-const later = (s: number) => (s > 1010 ? s + inserted : s);
+// written as on the original 2020 m course and moved by later(). The pipe adds
+// another 150 m after the last steep slope.
+const later = (s: number) => s + (s > 1975 ? 430 : s > 1010 ? 280 : 0);
 export const length = later(2020);
 // Calibrated so that the standard kart, slowing to 58 km/h at each tight bend,
-// runs out of brakes at about 64% of the course.
+// runs out of brakes at about 60% of the course.
 const brakeWearMultiplier = 2.43;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
@@ -61,8 +61,11 @@ const profile = [
     [1900, 0.04],
     [1950, 0.78],
     [1975, 0.78],
-    [2020, 0.18],
   ].map(([s, g]) => [later(s), g]),
+  // The pipe keeps one grade, so speed alone decides who gets round.
+  [2280, 0.22],
+  [2414, 0.22],
+  [length, 0.18],
 ];
 const grades: number[] = [],
   heights = [0];
@@ -231,6 +234,30 @@ export function rise(s: number, x: number) {
 }
 export const crossSlope = (s: number, x: number) =>
   rise(s, x + 0.5) - rise(s, x - 0.5);
+// The road curls up into a closed pipe and flattens out again at the far end.
+// Across it, x is measured along the surface, so it runs right round the wall.
+export const pipe = { start: 2282, end: 2412, mouth: 16, radius: 5.5 };
+// Share of the full curvature, from 0 on the flat road to 1 inside the pipe.
+export const pipeAt = (s: number) =>
+  ease(Math.min(s - pipe.start, pipe.end - s) / pipe.mouth);
+// Half the surface from edge to edge. The sides first rise within the width of
+// the road, then close over the top. A closed pipe has no edges.
+export function pipeHalf(s: number, edge: number) {
+  const bend = pipeAt(s),
+    k = bend / pipe.radius;
+  if (k < 1e-6) return edge;
+  const upright = pipe.radius / edge;
+  if (bend < upright) return Math.asin(k * edge) / k;
+  return (Math.PI / 2 / k) * (1 + (bend - upright) / (1 - upright));
+}
+// Position across the road, height and lean of a point on the surface.
+export function curl(s: number, x: number) {
+  const k = pipeAt(s) / pipe.radius,
+    angle = k * x;
+  return k < 1e-6
+    ? { across: x, up: 0, angle: 0 }
+    : { across: Math.sin(angle) / k, up: (1 - Math.cos(angle)) / k, angle };
+}
 export const limit = 58;
 export function center(s: number, route: Route = 0) {
   let x = 0;
@@ -252,9 +279,15 @@ export function center(s: number, route: Route = 0) {
 }
 export const heading = (s: number, route: Route = 0) =>
   center(s + 0.5, route) - center(s - 0.5, route);
-// Height of the road including banks, for loose items in world coordinates.
-export const surface = (s: number, worldX: number) =>
-  elevation(s) + (bankAt(s) === undefined ? 0 : rise(s, worldX - center(s)));
+// Height of the road including banks and the lower half of the pipe, for loose
+// items in world coordinates.
+export function surface(s: number, worldX: number) {
+  const x = worldX - center(s),
+    k = pipeAt(s) / pipe.radius;
+  if (k > 1e-6 && Math.abs(x) < Math.min(5.6, 0.95 / k))
+    return elevation(s) + (1 - Math.sqrt(1 - (k * x) ** 2)) / k;
+  return elevation(s) + (bankAt(s) === undefined ? 0 : rise(s, x));
+}
 export function ground(s: number, side = 0, route: Route = 0) {
   for (const r of rampsOn(route))
     if (side === rampSide(r) && s >= r - 9 && s <= r)
@@ -328,6 +361,17 @@ export function dynamics(p: Spec) {
     target: Math.round(limit * Math.sqrt(grip)),
   };
 }
+const loopPoints = 500;
+// Sliding tires waste some of the speed spent on going round the pipe.
+// The standard kart gets round from about 120 km/h. climbSpeed, in m/s, is where
+// its steering is as strong in the pipe as on the road.
+const climbCost = 1.2;
+const climbSpeed = 27;
+// Speeds at which one side on a ramp turns the standard kart over: 94 km/h is
+// enough to land on the roof and 108 km/h to roll all the way round.
+// Low and wide karts need more.
+const roofSpeed = 26;
+const rollSpeed = 30;
 export const cushionAt = length + 32;
 const restitution = 0.36;
 export class Race {
@@ -432,6 +476,109 @@ export class Race {
     }
   }
   private lastRollS = -100;
+
+  loops = 0;
+  // Angle travelled round the pipe since entering it or falling off its wall.
+  private turned = 0;
+  // Lean left over from a fall, which settles onto the surface.
+  private settle = 0;
+  private airTime = 0;
+  // Free flight inside the pipe, in the plane across the road.
+  falling: null | {
+    across: number;
+    up: number;
+    vx: number;
+    vy: number;
+    angle: number;
+    spin: number;
+  } = null;
+  // Where the kart is across the road, for drawing and contacts.
+  get pose() {
+    if (this.falling) return this.falling;
+    const at = curl(this.s, this.x);
+    return { ...at, angle: at.angle + this.settle };
+  }
+  // The wall can only push. Once the kart is too slow to press against it,
+  // gravity takes over.
+  private detach() {
+    const { across, up, angle } = curl(this.s, this.x);
+    this.falling = {
+      across,
+      up,
+      angle: angle + this.settle,
+      vx: this.vx * Math.cos(angle),
+      vy: this.vx * Math.sin(angle),
+      spin: (this.vx * pipeAt(this.s)) / pipe.radius,
+    };
+    this.settle = 0;
+    this.airTime = 0;
+    this.grounded = false;
+  }
+  private drop(dt: number) {
+    const f = this.falling!;
+    const k = pipeAt(this.s) / pipe.radius,
+      half = pipeHalf(this.s, this.tuning.edge);
+    f.vy -= 20 * dt;
+    f.across += f.vx * dt;
+    f.up += f.vy * dt;
+    // The rolled-up sides and the barriers keep the kart on the course.
+    const wall =
+      k * half > Math.PI / 2 ? 1 / k : Math.abs(curl(this.s, half).across);
+    if (Math.abs(f.across) > wall) {
+      f.across = Math.sign(f.across) * wall;
+      f.vx = 0;
+    }
+    f.angle += f.spin * dt;
+    const before = this.airTime;
+    this.airTime += dt;
+    if (before < 0.2 && this.airTime >= 0.2) this.event("LOSING GRIP!", 0);
+    let angle = 0;
+    if (k > 1e-6) {
+      const radius = 1 / k;
+      if (Math.hypot(f.across, radius - f.up) < radius) return;
+      angle = Math.atan2(f.across, radius - f.up);
+    } else if (f.up > 0) return;
+    // Speed into the surface, and speed kept along it.
+    const into = f.vx * Math.sin(angle) - f.vy * Math.cos(angle);
+    if (into <= 0) return;
+    const x = k > 1e-6 ? angle / k : f.across;
+    this.x = Math.max(0.05 - half, Math.min(half - 0.05, x));
+    const along = f.vx * Math.cos(angle) + f.vy * Math.sin(angle);
+    const off = Math.atan2(
+      Math.sin(f.angle - angle),
+      Math.cos(f.angle - angle),
+    );
+    this.falling = null;
+    this.grounded = true;
+    this.y = this.vy = 0;
+    this.settle = off;
+    this.vx = along;
+    // A short skip along the wall is no fall.
+    if (into < 3 && Math.abs(off) < 0.6) return;
+    this.vx *= 0.5;
+    this.turned = 0;
+    // Too far over to land on the wheels.
+    if (Math.abs(off) > 2) {
+      this.roof = true;
+      this.slide = 0.6;
+      this.roll = Math.sign(off) * Math.PI;
+      this.settle = off - this.roll;
+    }
+    const hard = Math.min(13, into);
+    this.v *= 0.88;
+    this.shock = -Math.min(3.8, hard * 0.36);
+    this.recovery = Math.min(1, hard * 0.07);
+    this.impact(
+      0.5 * this.spec.mass * hard ** 2,
+      900,
+      0.9 + (0.5 * Math.abs(off)) / Math.PI,
+      this.wheels.map((w) => (w.side === Math.sign(-off) ? 2 : 1)),
+    );
+    this.event(
+      this.roof ? "UPSIDE DOWN!" : "PIPE CRASH!",
+      this.lastDamage > 25 ? 4 : 0,
+    );
+  }
 
   readonly spec: Readonly<Spec>;
   readonly tuning: ReturnType<typeof dynamics>;
@@ -540,6 +687,11 @@ export class Race {
   damageAt = -10;
   landings = 0;
   private launched = false;
+  private climbing = false;
+  private tumbling = false;
+  // A roll that stops halfway slides on the roof before tipping back over.
+  roof = false;
+  private slide = 0;
   private lifted = 0;
   private liftedSide = 0;
   wheelCount = 4;
@@ -650,6 +802,30 @@ export class Race {
       w.normal = w.ramp ? 0.245 * this.v * overlap : 0;
       deepest = Math.max(deepest, -w.gap);
     }
+    // One side leaves the end of a ramp high above the other. With enough speed
+    // the kart rolls right over instead of dropping back onto that side.
+    const climbing = this.wheels.some((w) => w.ramp);
+    const momentum = this.v * this.tuning.roll;
+    if (
+      this.climbing &&
+      !climbing &&
+      !this.roll &&
+      Math.abs(this.tilt) > 0.5 &&
+      momentum > roofSpeed
+    ) {
+      this.tumbling = true;
+      this.launched = true;
+      this.rebound = false;
+      this.roof = momentum < rollSpeed;
+      this.slide = this.roof ? 1.1 : 0;
+      this.roll = -Math.sign(this.tilt) * 2 * Math.PI;
+      // High enough to finish the half or the full turn before landing.
+      this.vy = this.roof ? 5 : 9;
+      this.y += 0.01;
+      this.event(this.roof ? "ROLLING OVER!" : "BARREL ROLL!", 5);
+      for (const w of this.wheels) w.gap = Math.max(w.gap, 0.01);
+    }
+    this.climbing = climbing;
     const contacts = this.wheels.filter((w) => w.gap <= 0.003);
     this.grounded = contacts.length > 0;
     if (!this.grounded) {
@@ -658,7 +834,9 @@ export class Race {
         if (this.launched && this.air > 0.5) {
           this.inclineSpeed +=
             (-16 * this.incline - 5 * this.inclineSpeed) * dt;
-          this.tiltSpeed += (-8 * this.tilt - 3 * this.tiltSpeed) * dt;
+          // The roll is drawn separately, so the frame levels out under it.
+          const level = this.tumbling && !this.roof ? 4 : 1;
+          this.tiltSpeed += level * (-8 * this.tilt - 3 * this.tiltSpeed) * dt;
         }
       }
       return;
@@ -698,7 +876,11 @@ export class Race {
       this.launched = false;
       this.landings++;
       const approach = Math.max(0, -incoming);
-      const scrub = 0.5 * p.mass * 0.07 * this.vx ** 2;
+      // The roof also scrapes along the road, faster with more speed.
+      const scrub =
+        0.5 *
+        p.mass *
+        (0.07 * this.vx ** 2 + (this.roof ? 0.03 * this.v ** 2 : 0));
       const energy =
         scrub +
         0.5 * p.mass * (approach ** 2 + ix * omega ** 2 + iz * pitchSpeed ** 2);
@@ -714,15 +896,23 @@ export class Race {
       const protection = 1 + 0.35 * (p.damping / 100 - 1);
 
       const concentration = 1 + 0.94 * Math.max(0, focus - 0.25);
-      const lateralLoad = 1 + Math.min(1, this.lifted ** 2) * 2.7;
+      // A finished roll lands nearly level. The roof takes a hit badly.
+      const lateralLoad = this.tumbling
+        ? this.roof
+          ? 3
+          : 2.8
+        : 1 + Math.min(1, this.lifted ** 2) * 2.7;
       // Four equally loaded shocks can absorb more work than a single corner.
       const effectiveWheels = 1 / Math.max(0.25, focus);
-      const absorbed = (1400 + 1000 * (effectiveWheels - 1)) * protection;
+      // The roof has no suspension at all.
+      const absorbed = this.roof
+        ? 600
+        : (1400 + 1000 * (effectiveWheels - 1)) * protection;
       const sideImpact =
         (Math.sin(this.tilt) +
           this.liftedSide * Math.min(0.85, this.lifted) * 0.75) *
         approach;
-      if (sideDrop) this.air = 0;
+      if (sideDrop || this.tumbling) this.air = 0;
       const jump = Math.round(this.air * 12);
       this.distancePoints += jump;
       if (jump) this.cheer("AIR " + this.air.toFixed(1) + " m", jump);
@@ -741,9 +931,16 @@ export class Race {
       this.land();
       this.bestJump = Math.max(this.bestJump, this.air);
       this.event(
-        sideDrop ? "SIDE SLAM!" : "JUMP " + this.air.toFixed(1) + " m!",
+        this.tumbling
+          ? this.roof
+            ? "UPSIDE DOWN!"
+            : "HARD LANDING!"
+          : sideDrop
+            ? "SIDE SLAM!"
+            : "JUMP " + this.air.toFixed(1) + " m!",
         this.body === 0 ? 8 : this.lastDamage > 25 ? 4 : 0,
       );
+      this.tumbling = false;
     } else if (!onRamp) {
       if (this.rebound) this.shock = incoming * 0.37;
       this.rebound = false;
@@ -855,7 +1052,7 @@ export class Race {
   collide(energy: number, dir: number, axis: "wall" | "side" | "end") {
     if (energy <= 450 || this.result) return;
     const side = axis !== "end";
-    const severe = side && energy * this.tuning.roll > 7000;
+    const severe = side && !this.roof && energy * this.tuning.roll > 7000;
     this.impact(
       energy,
       450,
@@ -883,12 +1080,45 @@ export class Race {
       );
     }
   }
+  // Follow the kart round the pipe. Returns true once it comes off the wall.
+  private circle(dt: number, hold: number) {
+    const closed = pipeAt(this.s) === 1,
+      half = Math.PI * pipe.radius;
+    if (this.grounded && pipeAt(this.s) > 0)
+      this.turned += (this.vx * dt * pipeAt(this.s)) / pipe.radius;
+    else if (!pipeAt(this.s)) this.turned = 0;
+    if (Math.abs(this.turned) >= 2 * Math.PI) {
+      this.turned -= Math.sign(this.turned) * 2 * Math.PI;
+      this.loops++;
+      this.stuntPoints += loopPoints;
+      this.cheer("PIPE LOOP", loopPoints);
+      this.event("PIPE LOOP!", 0);
+    }
+    if (closed && Math.abs(this.x) > half)
+      this.x -= Math.sign(this.x) * 2 * half;
+    // The far end opens from the top, which drops a kart still up there. Lower
+    // down, the shrinking wall guides it back to the road.
+    const open = this.s > (pipe.start + pipe.end) / 2 && !closed;
+    const rim = pipeHalf(this.s, this.tuning.edge) - 0.01;
+    let over = false;
+    if (open && Math.abs(this.x) > rim) {
+      over = Math.abs(curl(this.s, this.x).angle) > Math.PI / 2;
+      if (!over) {
+        const side = Math.sign(this.x);
+        this.x = side * rim;
+        this.vx = side * Math.min(0, side * this.vx);
+      }
+    }
+    if (hold > 0 && !over) return false;
+    this.detach();
+    return true;
+  }
   // Extra half width while the undivided road opens and closes.
   private get widening() {
     return this.route ? 0 : spread(this.s);
   }
   get offRoad() {
-    return Math.abs(this.x) > 5.6 + this.widening;
+    return Math.abs(this.x) > pipeHalf(this.s, 5.6) + this.widening;
   }
   // Switch between road and route coordinates without moving the kart.
   private follow() {
@@ -905,15 +1135,20 @@ export class Race {
     this.time += dt;
     this.cool -= dt;
     const rolling = this.roll !== 0;
+    if (this.roof && this.grounded && !this.tumbling) this.slide -= dt;
+    const onRoof = this.roof && this.slide > 0;
     this.roll =
-      Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
-    if (rolling && !this.roll && this.s - this.lastRollS > 45) {
+      Math.sign(this.roll) *
+      Math.max(onRoof ? Math.PI : 0, Math.abs(this.roll) - dt * 7);
+    if (rolling && !this.roll && this.roof) this.roof = false;
+    else if (rolling && !this.roll && this.s - this.lastRollS > 45) {
       this.rolls++;
       this.stuntPoints += 350;
       this.cheer("BARREL ROLL", 350);
       this.lastRollS = this.s;
     }
-    const down = this.grounded;
+    // The tires do nothing until the kart is back on its wheels.
+    const down = this.grounded && !this.roof;
     // Climbing into a bank costs speed, and leaving it gives the speed back.
     const slope = grade(this.s) - rate((s) => rise(s, this.x), this.s);
     // Keep a little assisted roll if the kart stalls on the uphill.
@@ -927,6 +1162,7 @@ export class Race {
         ((this.roll && this.body > 0 ? 0 : drive) -
           this.tuning.drag * this.v ** 2 -
           (down && this.v > 0 ? this.tuning.rolling : 0) -
+          (this.roof && this.grounded ? Math.min(7, this.v * 0.6) : 0) -
           (shoulder && down ? 0.32 * this.v : 0));
     if (braking && down && this.brake > 0 && this.v > 0) {
       this.brake = Math.max(
@@ -964,6 +1200,12 @@ export class Race {
     const tilted = crossSlope(this.s, this.x);
     const demand =
       curve * this.v ** 2 + (down ? (20 * tilted) / (1 + tilted ** 2) : 0);
+    // Inside the pipe gravity pulls back towards the bottom, while going round
+    // presses the kart against the wall.
+    const piped = this.falling ? 0 : pipeAt(this.s);
+    const around = (piped / pipe.radius) * this.x;
+    const pull = 20 * Math.sin(around);
+    const hold = Math.cos(around) + ((piped / pipe.radius) * this.vx ** 2) / 20;
     // Speed presses the kart into the bank, which adds grip on the high line.
     const pressed =
       1 +
@@ -972,12 +1214,15 @@ export class Race {
       ? this.tuning.grip *
         (shoulder && !tilted ? 13 : 24) *
         pressed *
+        Math.max(0, hold) *
         (1 - 0.72 * this.recovery)
-      : 0;
+      : this.roof && this.grounded
+        ? 5
+        : 0;
     const fronts =
       Number(this.wheels[0].attached) + Number(this.wheels[1].attached);
     // Easier than a real wreck, so the last wheel can still avoid a ramp.
-    const control = this.body ? 1 : 0.55 + 0.1 * fronts;
+    const control = this.roof ? 0 : this.body ? 1 : 0.55 + 0.1 * fronts;
     const wobble = this.body
       ? 0
       : // Holding the wheel steadies a wreck. Letting go makes it wander.
@@ -989,27 +1234,64 @@ export class Race {
     // Without the assist, only the slope of a bank turns the kart by itself.
     const follow =
       0.65 * (this.assist ? 1 : Math.min(1, Math.abs(tilted) / 0.3));
+    // Holding the turn, the kart settles on a spiral instead of going sideways.
+    const outward = this.steering * this.vx > 0.05;
+    const steep = Math.min(
+      1,
+      Math.max(0, Math.abs(this.vx) / Math.max(1, this.v) - 0.45) / 0.35,
+    );
     const response =
       wobble +
       follow * demand +
-      control * this.steering * this.tuning.steer * Math.min(29, this.v * 2.8) -
-      this.vx * (this.body ? 3.7 : 1.95) * (2 - this.tuning.balance) +
+      control *
+        this.steering *
+        this.tuning.steer *
+        Math.min(29, this.v * 2.8) *
+        // Speed decides how hard a kart can climb the wall.
+        (1 + piped * ((this.v / climbSpeed) ** 2 - 1)) *
+        (1 - piped * (outward ? steep : 0)) -
+      this.vx *
+        (this.body ? 3.7 : 1.95) *
+        (2 - this.tuning.balance) *
+        // Holding a turn in the pipe keeps the kart going round.
+        (1 - piped * (outward ? 0.85 * (1 - steep) : 0)) +
       this.skid * this.v * 2;
-    const lateralAcceleration = Math.max(-grip, Math.min(grip, response));
+    // The tires push at right angles to the way the kart moves, so in the pipe
+    // they trade forward speed for speed round it and never add energy.
+    const pace = Math.hypot(this.v, this.vx) || 1;
+    const lateralAcceleration =
+      Math.max(-grip, Math.min(grip, response)) *
+      (1 + piped * (this.v / pace - 1));
     this.leanIntoTurn(dt, lateralAcceleration);
-    this.vx += dt * (lateralAcceleration - demand);
-    this.x += this.vx * dt;
+    this.vx += dt * (lateralAcceleration - demand - pull);
+    // Straightening up gives it back.
+    if (piped) {
+      const spent = (lateralAcceleration * this.vx) / Math.max(1, this.v);
+      this.v = Math.max(
+        0,
+        this.v - dt * piped * spent * (spent > 0 ? climbCost : 1),
+      );
+    }
+    this.settle *= Math.exp(-6 * dt);
+    if (!this.falling) this.x += this.vx * dt;
     this.s += this.v * dt;
     this.follow();
     if (this.s >= length) {
       this.time -= (this.s - length) / Math.max(0.001, this.v);
       this.s = length;
+      if (this.falling) {
+        this.x = this.falling.across;
+        this.y = Math.max(0, this.falling.up);
+        this.falling = null;
+      }
       this.result = this.score();
       return;
     }
-    this.vertical(dt);
-    if (this.gameOver) return;
-    const edge = this.tuning.edge + this.widening;
+    if (this.falling) this.drop(dt);
+    else this.vertical(dt);
+    if (this.gameOver || this.falling) return;
+    if (piped && this.circle(dt, hold)) return;
+    const edge = pipeHalf(this.s, this.tuning.edge) + this.widening;
     if (Math.abs(this.x) > edge) {
       const dir = Math.sign(this.x);
       this.x = dir * (edge - 0.01);
@@ -1131,9 +1413,14 @@ export function bump(a: Race, b: Race) {
     Math.abs(a.y - b.y) > 1.45
   )
     return;
+  if (a.falling || b.falling) return;
   // Compare positions on the main road in case only one kart has divided.
-  const dx = b.x + offset(b.s, b.route) - a.x - offset(a.s, a.route),
-    ds = b.s - a.s;
+  let dx = b.x + offset(b.s, b.route) - a.x - offset(a.s, a.route);
+  const ds = b.s - a.s;
+  // Take the short way round a closed pipe.
+  const whole = 2 * Math.PI * pipe.radius;
+  if (pipeAt(a.s) === 1 && pipeAt(b.s) === 1)
+    dx -= whole * Math.round(dx / whole);
   const xOverlap = (a.spec.width + b.spec.width) / 2 - Math.abs(dx);
   const sOverlap = (a.spec.length + b.spec.length) / 2 - Math.abs(ds);
   if (xOverlap <= 0 || sOverlap <= 0) return;

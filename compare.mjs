@@ -78,7 +78,7 @@ for (const result of [
   run(true, 12),
   run(true, 20),
 ]) {
-  assert.ok(Math.abs(result.failure / length - 0.638) < 0.005);
+  assert.ok(Math.abs(result.failure - 1467) < 12);
   console.log(
     "Brake failure",
     Math.round(result.failure),
@@ -222,6 +222,53 @@ for (const t of ramps) {
     avoid.damage,
   );
 }
+
+// One side on a ramp drops back, lands on the roof or rolls right over,
+// depending on speed, track width and height.
+function rollover(ramp, x, v, spec = {}) {
+  const r = new Race({ ...standard, ...spec });
+  obstacles.forEach((_, i) => r.hits.add(i));
+  r.s = ramp - 11;
+  r.x = x * rampSide(ramp);
+  r.v = v;
+  let kind = "none",
+    damage = 0;
+  r.event = (m) => {
+    if (kind !== "none") return;
+    if (m === "SIDE SLAM!") kind = "slam";
+    if (m === "UPSIDE DOWN!") kind = "roof";
+    if (m === "HARD LANDING!") kind = "roll";
+    if (m.startsWith("JUMP")) kind = "jump";
+    if (kind !== "none") damage = r.lastDamage;
+  };
+  while (r.s < ramp + 60 && kind === "none") r.step(1 / 120, 0, false);
+  const points = r.stuntPoints;
+  // Wherever it lands, the kart ends up on its wheels again.
+  for (let i = 0; i < 360 && (r.roll || r.roof); i++) r.step(1 / 120, 0, false);
+  assert.ok(!r.roll);
+  assert.equal(r.roof, false);
+  return { kind, damage, points, after: r.stuntPoints };
+}
+for (const t of ramps) {
+  const slam = rollover(t, 0.6, 20);
+  const roof = rollover(t, 0.6, 26);
+  const roll = rollover(t, 0.6, 32);
+  assert.deepEqual([slam.kind, roof.kind, roll.kind], ["slam", "roof", "roll"]);
+  assert.equal(roll.points, 350);
+  assert.equal(roof.points, 0);
+  assert.equal(roof.after, 0);
+  assert.ok(roof.damage > slam.damage && roll.damage > slam.damage);
+  assert.ok(roof.damage > rollover(t, 3, 26).damage);
+  for (const v of [20, 26, 32, 40]) {
+    assert.equal(rollover(t, 3.4, v).kind, "jump");
+    assert.equal(rollover(t, -3, v).kind, "none");
+  }
+  assert.equal(rollover(t, 0.6, 32, { track: 2.9 }).kind, "roof");
+  assert.equal(rollover(t, 0.6, 32, { height: 0.5 }).kind, "slam");
+  assert.equal(rollover(t, 0.6, 26, { track: 2 }).kind, "roll");
+  assert.equal(rollover(t, 0.6, 26, { height: 1 }).kind, "roll");
+}
+console.log("ramp rollovers passed");
 
 // The last wheel can avoid a ramp with late left and right presses. The first
 // ramp is left out, because it follows a bend which needs brakes.

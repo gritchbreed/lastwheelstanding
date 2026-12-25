@@ -9,7 +9,7 @@ const server = await createServer({
 const { crowdColors, clothes } = await server.ssrLoadModule("/crowd.ts");
 await server.close();
 
-const total = 2300;
+const total = 2450;
 const mesh = new T.InstancedMesh(
   new T.BoxGeometry(),
   new T.MeshBasicMaterial(),

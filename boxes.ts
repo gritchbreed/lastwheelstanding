@@ -8,6 +8,7 @@ import {
   heading,
   bankAt,
   crossSlope,
+  pipeAt,
   rise,
   surface,
   type Race,
@@ -25,8 +26,8 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   for (let s = -16; s <= length + 100; s++) {
     const row = vertices.length / 3;
     const across = [-400, 400];
-    // Banks need finer steps across the road.
-    if (bankAt(s) !== undefined)
+    // Banks and the pipe need finer steps across the road.
+    if (bankAt(s) !== undefined || pipeAt(s) > 0)
       across.splice(
         1,
         0,
@@ -208,13 +209,16 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
       return true;
     };
   }
-  function follow(body: R.RigidBody, { s, x, y, route }: Race) {
+  function follow(body: R.RigidBody, race: Race) {
+    const { s, x, y, route } = race;
+    const { across, up, angle } = race.pose;
+    const lean = Math.atan(crossSlope(s, x)) + angle;
     body.setNextKinematicTranslation({
-      x: center(s, route) + x,
-      y: elevation(s) + rise(s, x) + y + 0.72,
+      x: center(s, route) + across - Math.sin(angle) * (y + 0.72),
+      y: elevation(s) + rise(s, x) + up + Math.cos(angle) * (y + 0.72),
       z: -s,
     });
-    const half = Math.atan(crossSlope(s, x)) / 2;
+    const half = lean / 2;
     body.setNextKinematicRotation({
       x: 0,
       y: 0,
