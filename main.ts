@@ -12,6 +12,7 @@ import {
   wheelSound,
 } from "./audio";
 import { setupSteering } from "./steering";
+import { timber } from "./materials";
 import "./pwa";
 import { loadSpec, setup } from "./garage";
 import { boxPhysics } from "./boxes";
@@ -73,7 +74,7 @@ function resize() {
   camera.updateProjectionMatrix();
   const cap = touchDevice.matches
     ? Math.min(1.5, Math.sqrt(820000 / (innerWidth * innerHeight)))
-    : 1.5;
+    : Math.min(1.5, Math.sqrt(2000000 / (innerWidth * innerHeight)));
   renderer.setPixelRatio(Math.min(devicePixelRatio, cap));
   renderer.setSize(innerWidth, innerHeight);
 }
@@ -169,7 +170,6 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
       .setRestitution(0.62),
     body,
   );
-  body.enableCcd(true);
   cardboard.registerTire(tire, race);
   bits.push({ mesh, body, life: 12 });
   if (race === cpu) {
@@ -791,9 +791,39 @@ function loop(now: number) {
   draw(dt);
   requestAnimationFrame(loop);
 }
+// Build shaders and load textures before the start to avoid pauses in the race.
+function prepare() {
+  renderer.compile(scene, camera);
+  scene.traverse((o) => {
+    const map = o instanceof T.Mesh && o.material.map;
+    if (map) renderer.initTexture(map);
+  });
+  // Shadows choose their shader again after each instanced mesh. Draw plain and
+  // textured casters once in that order, because compile() skips shadows.
+  const casters = new T.Group();
+  const shape = new T.BoxGeometry(0.01, 0.01, 0.01);
+  const plain = new T.MeshStandardMaterial(),
+    textured = new T.MeshStandardMaterial({ map: timber });
+  for (const material of [plain, textured])
+    casters.add(
+      new T.InstancedMesh(shape, plain, 1),
+      new T.Mesh(shape, material),
+    );
+  for (const o of casters.children) {
+    o.castShadow = true;
+    o.frustumCulled = false;
+  }
+  scene.add(casters);
+  renderer.render(scene, camera);
+  scene.remove(casters);
+  shape.dispose();
+  plain.dispose();
+  textured.dispose();
+}
 worldReady.then((w) => {
   world = w;
   cardboard = boxPhysics(world, crates);
+  prepare();
   ($("#start") as HTMLButtonElement).disabled = false;
   $("#start").textContent = "START  ▶";
 });

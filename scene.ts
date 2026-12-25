@@ -82,17 +82,12 @@ export function part(
   parent.add(m);
   return m;
 }
-function sign(
-  parent: T.Object3D,
-  str: string,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  bg: string,
-  fg: string,
-) {
+// Signs with the same text and colours share one texture.
+const prints = new Map<string, T.CanvasTexture>();
+function lettering(str: string, bg: string, fg: string) {
+  const key = [str, bg, fg].join();
+  const saved = prints.get(key);
+  if (saved) return saved;
   const cv = document.createElement("canvas");
   cv.width = 1024;
   cv.height = 256;
@@ -105,9 +100,23 @@ function sign(
   ctx.fillText(str, 512, 199, 975);
   const map = new T.CanvasTexture(cv);
   map.colorSpace = T.SRGBColorSpace;
+  prints.set(key, map);
+  return map;
+}
+function sign(
+  parent: T.Object3D,
+  str: string,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  bg: string,
+  fg: string,
+) {
   const m = new T.Mesh(
     new T.PlaneGeometry(w, h),
-    new T.MeshBasicMaterial({ map }),
+    new T.MeshBasicMaterial({ map: lettering(str, bg, fg) }),
   );
   m.position.set(x, y, z);
   parent.add(m);

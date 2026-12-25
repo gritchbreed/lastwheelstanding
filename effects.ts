@@ -19,6 +19,8 @@ const pool = new T.InstancedMesh(
   1000,
 );
 pool.frustumCulled = false;
+// Create the colour buffer now, because adding it later needs another shader.
+pool.setColorAt(0, new T.Color());
 pool.count = 0;
 scene.add(pool);
 const axis = new T.Vector3(0, 0, 1),
@@ -74,7 +76,8 @@ const dust = Array.from({ length: 18 }, (_, i) => {
   return m;
 });
 const flare = new T.PointLight(0xff9d27, 0, 10);
-blast.add(flare);
+// Always visible, because changing the number of lights rebuilds every shader.
+scene.add(flare);
 let age = 2,
   glow = 0;
 blast.visible = false;
@@ -138,7 +141,10 @@ export function burst(
     blast.position.copy(origin);
     blast.position.y += 0.35;
     blast.rotation.x = -Math.atan(grade(r.s));
-    flare.position.y = 1.3;
+    flare.position
+      .set(0, 1.3, 0)
+      .applyEuler(blast.rotation)
+      .add(blast.position);
   }
   const pieces = Math.round(
     (box ? 50 + power * 100 : 30 + power * 270) * (major ? 1.2 : 1),
@@ -247,8 +253,8 @@ export function rush(r: Race, dt: number) {
 export function updateFx(dt: number) {
   age += dt;
   blast.visible = age < 0.7;
+  flare.intensity = 150 * glow * Math.max(0, 1 - age * 3.8) ** 2;
   if (blast.visible) {
-    flare.intensity = 150 * glow * Math.max(0, 1 - age * 3.8) ** 2;
     rings.forEach((ring, i) => {
       ring.scale.setScalar(0.5 + age * (18 - i * 5) * (0.4 + glow * 0.8));
       ring.material.opacity = glow * Math.max(0, 1 - age * 2.55);

@@ -61,6 +61,8 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
     );
     return { body, mesh, pos, rotation, ...boxes[i] };
   });
+  // Continuous collision detection stays off for loose items. It took over 90%
+  // of the physics time, and they are too thick to be skipped in one step.
   const active = new Set<(typeof items)[number]>();
   const loose = new Map<
     number,
@@ -83,8 +85,7 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   function forget(collider: R.Collider) {
     loose.delete(collider.handle);
   }
-  // Keep impulses from every CCD substep, including contacts which have
-  // separated by the end of the frame. Only the kart hulls need events.
+  // Collect the impulses of each step. Only the kart hulls need events.
   const events = new R.EventQueue(true);
   hull.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS);
   rivalHull.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS);
@@ -154,7 +155,6 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
         if (b.s !== s) continue;
         if (!active.has(b)) {
           b.body.setBodyType(R.RigidBodyType.Dynamic, true);
-          b.body.enableCcd(true);
           active.add(b);
           track(b.body.collider(0), b.hay ? "hay" : "box", race);
         }
