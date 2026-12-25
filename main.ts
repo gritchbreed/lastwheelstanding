@@ -556,6 +556,9 @@ controls.forEach((btn, index) => {
         paintInputs();
       };
 });
+// Side of the camera after the finish. Choose it once, because the heading of a
+// straight run-out is only rounding noise and would change sides every frame.
+const finishSide = heading(length) > 0.01 ? 1 : -1;
 let viewRoute: Route = 0,
   viewAim = 0,
   viewTrail = 0;
@@ -713,7 +716,7 @@ function draw(dt: number) {
     const hit = race.impactTime >= 0 ? t - race.impactTime : -1;
     const angle = Math.min(1.93, 0.68 + t * 0.69);
     const rad = camera.aspect < 0.85 ? 7 : 6.25;
-    const lateral = Math.sin(angle) * rad * (dir > 0 ? 1 : -1);
+    const lateral = Math.sin(angle) * rad * finishSide;
     const forward = Math.cos(angle) * rad;
     const norm = Math.hypot(1, dir);
     const ds = (forward - lateral * dir) / norm;
