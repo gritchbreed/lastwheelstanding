@@ -16,6 +16,7 @@ import {
   banner,
 } from "./materials";
 import * as T from "three";
+import type { Fan } from "./crowd";
 import {
   turns,
   cushionAt,
@@ -61,7 +62,8 @@ const ink = 0x192137,
   red = 0xdf3a22,
   yellow = 0xffbd09,
   white = 0xfff9df;
-const colors = [red, yellow, 0x148886, 0x256157, white, 0xd66545];
+// Yellow and blue are left out, because they show whose fans have been won.
+const colors = [red, 0xb9a58c, 0x148886, 0x256157, white, 0xd66545];
 export function part(
   parent: T.Object3D,
   c: number,
@@ -145,6 +147,9 @@ function prop(
   if (!batches.has(g)) batches.set(g, []);
   batches.get(g)!.push([m.matrix, new T.Color(c)]);
 }
+// Spectators, for crowd.ts. New ones wait here until their mesh exists.
+export const fans: Fan[] = [];
+let seats: Omit<Fan, "mesh">[] = [];
 function flush() {
   batches.forEach((arr, g) => {
     const mesh = new T.InstancedMesh(
@@ -159,7 +164,9 @@ function flush() {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     scene.add(mesh);
+    if (g === cube) for (const seat of seats) fans.push({ ...seat, mesh });
   });
+  seats = [];
   batches.clear();
 }
 const verts: number[] = [],
@@ -330,6 +337,8 @@ function roadside(s: number, side: number) {
       h = rand() * 0.35 + row * 0.28,
       c = colors[Math.floor(rand() * 6)];
     prop(ink, s, px, 0.4, 0.42, 0.85, 0.32);
+    // The next cubes are the clothes: body, hat and two arms.
+    seats.push({ s, index: batches.get(cube)!.length });
     prop(c, s, px, 1 + h, 0.55, 0.75, 0.4);
     prop(
       [0xffbe8b, 0xa65936, 0xe49865][Math.floor(rand() * 3)],

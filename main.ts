@@ -12,6 +12,7 @@ import {
   wheelSound,
 } from "./audio";
 import { setupSteering } from "./steering";
+import { crowdColors } from "./crowd";
 import { timber } from "./materials";
 import "./pwa";
 import { loadSpec, setup } from "./garage";
@@ -57,6 +58,7 @@ import {
   wheels,
   sun,
   crates,
+  fans,
   sky,
   part,
 } from "./scene";
@@ -87,6 +89,8 @@ fitCart(standard);
 const rival = makeRival();
 let cpu: Race | undefined;
 const mode = $("#mode");
+// Fans of the player wear yellow and fans of the CPU wear blue.
+const crowd = crowdColors(fans, [0xffb800, 0x0878ff]);
 let duel = true;
 let difficulty: Level = "Normal";
 const choices = $("#difficulty");
@@ -211,6 +215,7 @@ function start() {
   viewAim = viewTrail = viewRoute = 0;
   clean(Infinity);
   resetFx();
+  crowd.reset();
   acc = 0;
   clearInputs();
   race = new Race(spec);
@@ -739,6 +744,7 @@ function draw(dt: number) {
   if (playing && dt && !race.gameOver && !race.stopped) rush(race, dt);
   updateSound(race, playing, held("Space"));
   updateFx(dt);
+  if (playing) crowd.update(dt, [race, cpu ?? null]);
   renderer.render(scene, camera);
 }
 let last = performance.now(),
