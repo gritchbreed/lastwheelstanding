@@ -4,6 +4,7 @@ import {
   obstacles,
   center,
   length,
+  roadStart,
   elevation,
   heading,
   bankAt,
@@ -23,7 +24,7 @@ export function boxPhysics(world: R.World, meshes: Group[]) {
   const vertices: number[] = [],
     triangles: number[] = [];
   let before = 0;
-  for (let s = -16; s <= length + 100; s++) {
+  for (let s = roadStart; s <= length + 100; s++) {
     const row = vertices.length / 3;
     const across = [-400, 400];
     // Banks and the pipe need finer steps across the road.

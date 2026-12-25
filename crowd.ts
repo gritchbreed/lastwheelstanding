@@ -1,5 +1,5 @@
 import * as T from "three";
-import { length } from "./race";
+import { length, startLine } from "./race";
 
 // One spectator. The clothes are consecutive instances of a shared mesh.
 export type Fan = { s: number; mesh: T.InstancedMesh; index: number };
@@ -35,9 +35,9 @@ export function crowdColors(fans: Fan[], teams: number[]) {
     taste: hash(i * 2 + 2),
     team: -1,
   }));
-  const last = Math.floor(length / section);
+  const last = Math.floor((length - startLine) / section);
   const place = (s: number) =>
-    Math.max(0, Math.min(last, Math.floor(s / section)));
+    Math.max(0, Math.min(last, Math.floor((s - startLine) / section)));
   const blocks = Array.from({ length: last + 1 }, () => ({
     people: [] as typeof people,
     support: teams.map(() => 0),
@@ -96,7 +96,7 @@ export function crowdColors(fans: Fan[], teams: number[]) {
     });
     for (const wave of waves) {
       wave.front += pace * dt;
-      const end = Math.min(last, place(wave.from * section + wave.reach));
+      const end = Math.min(last, wave.from + Math.floor(wave.reach / section));
       while (wave.next <= end && wave.next * section <= wave.front) {
         const distance = (wave.next - wave.from) * section;
         const block = blocks[wave.next++];

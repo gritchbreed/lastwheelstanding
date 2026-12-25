@@ -43,6 +43,10 @@ import {
   ramps,
   fork,
   spread,
+  apron,
+  startLine,
+  roadStart,
+  lanes,
   type Route,
   grade,
   heading,
@@ -191,6 +195,11 @@ function prop(
   );
   m.scale.set(w, h, d);
   m.rotation.z = tilt + angle;
+  // Barriers follow the start hill, which is too steep for level pieces.
+  if (s < 0 && y < 2.5 && Math.abs(x) < 8) {
+    m.rotation.x = -Math.atan(grade(s));
+    m.scale.z *= Math.hypot(1, grade(s));
+  }
   m.updateMatrix();
   if (!batches.has(g)) batches.set(g, []);
   batches.get(g)!.push([m.matrix, new T.Color(c)]);
@@ -273,25 +282,37 @@ const kit = {
 };
 export type Kit = typeof kit;
 const city = neon ? neonCity(kit) : undefined;
+const planks = (s: number) =>
+  neon ? (s % 2 ? 0x574a96 : 0x4d4187) : s % 2 ? 0x9c7048 : 0x8a603b;
 function pave(s: number, dashes = true) {
-  strip(s, s + 1, -5.6, 5.6, 0, neon ? night.asphalt : 0x615956);
+  // The start hill is built from boards.
+  const color =
+    s < course.apron.hold ? planks(s) : neon ? night.asphalt : 0x615956;
+  strip(s, s + 1, -5.6, 5.6, 0, color);
   // Planks cover the raised side of a bank.
   const bank = bankAt(s);
   if (bank !== undefined && Math.abs(s + 0.5 - bank) < 36) {
     const side = outside(bank);
-    strip(
-      s,
-      s + 1,
-      side > 0 ? 1 : -5.6,
-      side > 0 ? 5.6 : -1,
-      0.014,
-      neon ? (s % 2 ? 0x574a96 : 0x4d4187) : s % 2 ? 0x9c7048 : 0x8a603b,
-    );
+    strip(s, s + 1, side > 0 ? 1 : -5.6, side > 0 ? 5.6 : -1, 0.014, planks(s));
   }
   if (dashes && s % 6 < 3)
     strip(s, s + 1, -0.065, 0.065, 0.018, white, 0, neon);
 }
-for (let s = -16; s < length + 100; s++) {
+// The wide road at the start. Each side is drawn along its own line.
+function widen(s: number) {
+  for (const side of [-1, 1]) {
+    line = (p) => center(p) + side * apron(p);
+    pave(s, false);
+    roadside(s, side);
+    if (!city && s < course.apron.hold) {
+      prop(s % 2 ? red : white, s, side * 7, 0.72, 0.06, 0.5, 1);
+      if (s % 4 === 0) prop(0x75432c, s, side * 8.15, 1.6, 0.26, 3.6, 0.26);
+    }
+  }
+  line = (p) => center(p);
+  pave(s);
+}
+function land(s: number) {
   if (city) city.ground(s);
   else
     strip(
@@ -302,6 +323,14 @@ for (let s = -16; s < length + 100; s++) {
       -0.08,
       Math.floor(s / 9) % 2 ? 0xb6bd55 : 0xa7b655,
     );
+}
+for (let s = -16; s < length + 100; s++) {
+  land(s);
+  if (apron(s)) {
+    widen(s);
+    if (s % 80 === 0) flush();
+    continue;
+  }
   if (s >= fork.start && s < fork.end) {
     divide(s);
     if (s % 80 === 0) flush();
@@ -341,14 +370,25 @@ for (let s = 20; s < length + 100; s += 72) {
     flush(group);
     continue;
   }
-  for (const d of [-1, 1]) prop(ink, s, d * 7.81, 3.2, 0.09, 6.4, 0.09);
+  const wide = 1 + apron(s) / 7.81;
+  for (const d of [-1, 1]) prop(ink, s, d * 7.81 * wide, 3.2, 0.09, 6.4, 0.09);
   for (let i = -14; i <= 14; i++) {
     const y = 5.25 + i * i * 0.005;
-    prop(ink, s, i * 0.54, y, 0.58, 0.035, 0.045, cube, i * 0.019);
+    prop(
+      ink,
+      s,
+      i * 0.54 * wide,
+      y,
+      0.58 * wide,
+      0.035,
+      0.045,
+      cube,
+      i * 0.019,
+    );
     prop(
       [0xffc327, 0xe83c19, 0x007974, white][(i + 14) % 4],
       s,
-      i * 0.54,
+      i * 0.54 * wide,
       y - 0.33,
       0.245,
       0.66,
@@ -797,7 +837,23 @@ const board = neon ? ["#17142e", "#ff5fae"] : ["#df3a22", "#fff9df"];
   frame(part(gantry, ink, 0, 7.1, -0.1, 15.6, 0.3, 0.4), warning);
   sign(gantry, "◀ THE PIPE ▶", 0, 6.2, 0.16, 9, 1.6, board[0], board[1]);
 }
-for (const s of [14, length]) {
+// Lights above the start: red, yellow and green. Only their colours change.
+const lamps = [0xff3b30, 0xffc21f, 0x4cff5a].map((c) => ({
+  on: new T.Color(c),
+  off: new T.Color(c).multiplyScalar(0.12),
+  material: new T.MeshBasicMaterial(),
+}));
+// 2 shows red, 1 yellow and 0 green. Anything else turns them off.
+export function signal(step: number) {
+  lamps.forEach(({ on, off, material }, i) =>
+    material.color.copy(i === 2 - step ? on : off),
+  );
+}
+signal(-1);
+for (const s of [startLine + 7, length]) {
+  const first = s !== length,
+    // The start is wider than the finish.
+    wide = apron(s);
   for (let j = 0; j < 3; j++)
     for (let i = -10; i < 10; i++)
       strip(
@@ -812,24 +868,35 @@ for (const s of [14, length]) {
   overhead.push({ s, group: gate });
   gate.position.set(center(s), elevation(s), -s);
   scene.add(gate);
+  if (first) {
+    // One set on each side, where the karts in the middle do not hide it.
+    for (const side of [-1, 1]) {
+      part(gate, ink, side * 5.4, 4.5, 0.2, 4.6, 1.4, 0.3);
+      lamps.forEach(({ material }, i) => {
+        const x = side * 5.4 + (i - 1) * 1.4;
+        part(gate, white, x, 4.5, 0.4, 0.55, 0.55, 0.2, ball).material =
+          material as never;
+      });
+    }
+  }
   if (city) {
-    city.gate(gate, s === 14 ? "START" : "FINISH");
+    city.gate(gate, first ? "START" : "FINISH", wide);
     continue;
   }
   for (const side of [-1, 1]) {
-    paint(part(gate, ink, side * 7, 3.3, 0, 0.55, 6.6, 0.58), timber);
+    paint(part(gate, ink, side * (7 + wide), 3.3, 0, 0.55, 6.6, 0.58), timber);
     paint(
-      part(gate, ink, side * 6.25, 4.72, 0, 0.27, 2.52, 0.32),
+      part(gate, ink, side * (6.25 + wide), 4.72, 0, 0.27, 2.52, 0.32),
       timber,
     ).rotation.z = side * 0.82;
     for (let k = 0; k < 5; k++)
-      part(gate, yellow, side * 7, k + 0.6, 0, 0.58, 0.45, 0.61);
+      part(gate, yellow, side * (7 + wide), k + 0.6, 0, 0.58, 0.45, 0.61);
   }
-  paint(part(gate, ink, 0, 6.2, 0, 14.6, 1.68, 0.6), enamel);
-  paint(part(gate, red, 0, 5.32, 0, 14.65, 0.18, 0.68), warning);
+  paint(part(gate, ink, 0, 6.2, 0, 14.6 + 2 * wide, 1.68, 0.6), enamel);
+  paint(part(gate, red, 0, 5.32, 0, 14.65 + 2 * wide, 0.18, 0.68), warning);
   decal(
     gate,
-    banner(s === 14 ? "START" : "FINISH"),
+    banner(first ? "START" : "FINISH"),
     0,
     6.2,
     0.326,
@@ -858,6 +925,86 @@ for (const s of [14, length]) {
             0.41,
             0.04,
           );
+}
+// The gate holds the front wheels, then falls forward onto the boards. It is
+// only drawn, because karts cannot move before it drops.
+const hinges: T.Group[] = [];
+{
+  const s = startLine + 1.35,
+    stop = new T.Group();
+  stop.position.set(center(s), elevation(s), -s);
+  stop.rotation.x = -Math.atan(grade(s));
+  scene.add(stop);
+  lanes.forEach((x, i) => {
+    const hinge = new T.Group();
+    hinge.position.set(x, 0.06, 0);
+    stop.add(hinge);
+    hinges.push(hinge);
+    const board = part(
+      hinge,
+      neon ? night.dark : white,
+      0,
+      0.42,
+      0,
+      4.5,
+      0.78,
+      0.08,
+    );
+    board.castShadow = true;
+    const rim = part(
+      hinge,
+      neon ? night.lime : yellow,
+      0,
+      0.84,
+      0,
+      4.5,
+      0.1,
+      0.12,
+    );
+    if (neon)
+      rim.material = new T.MeshBasicMaterial({ color: night.lime }) as never;
+    else paint(rim, warning);
+    sign(
+      hinge,
+      String(i + 1),
+      0,
+      0.42,
+      0.05,
+      3,
+      0.72,
+      neon ? "#17142e" : "#fff9df",
+      neon ? "#2ff3e0" : "#df3a22",
+    );
+    // A painted box marks each place.
+    const mark = (a: number, b: number, l: number, r: number) =>
+      strip(
+        startLine + a,
+        startLine + b,
+        x + l,
+        x + r,
+        0.02,
+        neon ? night.cyan : white,
+        0,
+        neon,
+      );
+    mark(-1.9, -1.78, -1.8, 1.8);
+    for (const side of [-1.8, 1.7]) mark(-1.78, 1.2, side, side + 0.1);
+  });
+}
+// Swing the gate down by the time since it was released.
+export function dropGate(time: number) {
+  const angle = (Math.PI / 2) * Math.min(1, (time / 0.2) ** 2);
+  for (const hinge of hinges) hinge.rotation.x = -angle;
+}
+// Build the hill last with random numbers of its own, so that the scenery after
+// it stays as it was.
+{
+  const saved = seed;
+  for (let s = roadStart; s < -16; s++) {
+    land(s);
+    widen(s);
+  }
+  seed = saved;
 }
 flush();
 const geo = new T.BufferGeometry();

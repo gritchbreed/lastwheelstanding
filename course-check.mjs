@@ -46,6 +46,57 @@ async function layout() {
     assert.ok(Math.abs(m.heading(s + 1) - m.heading(s)) < 0.1);
     assert.ok(Math.abs(m.grade(s + 1) - m.grade(s)) < 0.05, "grade at " + s);
   }
+  // The start hill runs smoothly into the course and is wide enough for four.
+  const { startLine, lanes, apron } = m;
+  assert.equal(new Race().s, startLine);
+  assert.ok(m.grade(startLine) > 0.85, "The start must be steep");
+  for (let s = m.roadStart; s < 60; s++) {
+    const fall = (m.grade(s) + m.grade(s + 1)) / 2;
+    assert.ok(Math.abs(m.elevation(s) - m.elevation(s + 1) - fall) < 1e-8);
+    assert.ok(Math.abs(apron(s + 1) - apron(s)) < 0.1, "width at " + s);
+  }
+  assert.equal(apron(startLine), course.apron.width);
+  assert.equal(apron(course.apron.end), 0);
+  // Karts from every lane merge without touching a wall.
+  for (const x of lanes) {
+    const r = new Race();
+    r.x = x;
+    r.event = (e) => assert.fail(e + " from lane " + x);
+    while (r.s < course.apron.end) {
+      assert.ok(!r.offRoad, "off the road from lane " + x);
+      const target = Math.max(-4, Math.min(4, x));
+      const steer = (target - r.x) * 0.52 - r.vx * 0.15;
+      r.step(1 / 120, Math.max(-1, Math.min(1, steer)), false);
+      assert.ok(Math.abs(r.x) < r.tuning.edge + apron(r.s) - 0.02);
+    }
+    assert.ok(Math.abs(r.x) < 5 && r.body === 100);
+  }
+  // Braking at the warning on screen is early enough for the first tight bend.
+  {
+    const r = new Race();
+    const t = turns.find((t) => !m.isGentle(t) && !m.isBank(t));
+    const target = (r.tuning.target * m.pace(t)) / 3.6;
+    obstacles.forEach((_, i) => r.hits.add(i));
+    r.event = (e) => assert.ok(!/CRASH|ROLL/.test(e), e + " at " + r.s);
+    let entry = 0;
+    while (r.s < t + m.reach(t)) {
+      const warned =
+        t - r.s <
+        Math.max(
+          47,
+          r.v * 1.1 +
+            (r.v ** 2 - target ** 2) / Math.max(3, 38 * r.tuning.brake - 12),
+        );
+      r.step(
+        1 / 120,
+        Math.max(-1, Math.min(1, -r.x * 0.52 - r.vx * 0.15)),
+        warned && r.v > target,
+      );
+      if (!entry && r.s >= t - m.reach(t)) entry = r.v;
+    }
+    assert.ok(entry < target + 1, "Too fast for the bend at " + t);
+  }
+
   // Ramps and obstacles keep away from the pipe, the fork and the banks.
   const items = [...ramps, ...course.walls, ...m.hayRows.map(([s]) => s)];
   for (const s of [...items, ...course.singles.map(([s]) => s)]) {
@@ -212,7 +263,18 @@ async function play() {
       };
       const raf = window.requestAnimationFrame.bind(window);
       let t = performance.now();
-      window.requestAnimationFrame = (cb) => raf(() => cb((t += 101)));
+      // Frames which waited at the gate, and those which moved before it fell.
+      window.waited = window.early = 0;
+      const text = (q) => document.querySelector(q)?.textContent;
+      window.requestAnimationFrame = (cb) =>
+        raf(() => {
+          cb((t += 101));
+          if (!/READY|SET/.test(text("#notice"))) return;
+          if (document.querySelector("#paused").open) return;
+          window.waited++;
+          if (text("#clock") !== "00:00.00" || text("strong") !== "0")
+            window.early++;
+        });
     });
     const ready = () =>
       page.waitForSelector("#start:enabled", { timeout: 20000 });
@@ -232,18 +294,41 @@ async function play() {
     await ready();
     assert.equal(await page.innerText("#course"), course.name);
     await page.waitForTimeout(300);
-    await page.click("#start");
+    // Pausing at the gate stops the lights as well.
+    await page.evaluate(() => {
+      document.querySelector("#start").click();
+      document.querySelector("#pause").click();
+    });
+    await page.waitForTimeout(700);
+    assert.ok(await page.isVisible("#paused"));
+    assert.equal(await page.innerText("#clock"), "00:00.00");
+    await page.click("#resume");
     assert.ok(!(await page.isVisible("#course")), "No switch during a race");
     const before = await page.evaluate(() => window.shaders);
     await page.waitForSelector("#result:visible", { timeout: 90000 });
     assert.equal(await page.evaluate(() => window.shaders), before);
+    // About two seconds at the gate in steps of a tenth.
+    const gate = () => page.evaluate(() => [window.waited, window.early]);
+    const [first, early] = await gate();
+    assert.ok(first >= 18 && first <= 21, "Wait at the gate: " + first);
+    assert.equal(early, 0);
     await page.keyboard.press("r");
     await page.waitForSelector("body.play");
     await page.waitForFunction(
       () => document.querySelector("#body").textContent === "100%",
       null,
-      { timeout: 5000 },
+      // Polling by time, because frames are counted here.
+      { timeout: 5000, polling: 50 },
     );
+    // A new try waits only half as long.
+    await page.waitForFunction(
+      () => document.querySelector("#clock").textContent > "00:01.00",
+      null,
+      { timeout: 10000, polling: 50 },
+    );
+    const [both, moved] = await gate();
+    assert.ok(both - first >= 8 && both - first <= 11, "Retry: " + both);
+    assert.equal(moved, 0);
     assert.deepEqual(errors, []);
     console.log(course.name, "play passed");
   } finally {

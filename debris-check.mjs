@@ -20,6 +20,8 @@ for (const kind of ["tire", "box", "high", "cpu"]) {
   const physics = boxPhysics(world, tire ? [] : [g]);
   const a = new Race(),
     b = new Race();
+  // Both stand at the 0 m mark, just before the loose item.
+  a.s = b.s = 0;
   b.x = 5;
   const driver = kind === "cpu" ? b : a,
     owner = driver === a ? b : a;

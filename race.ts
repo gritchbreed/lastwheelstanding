@@ -2,32 +2,48 @@
 import { course } from "./courses.ts";
 
 export const length = course.length;
+// The karts wait here on the start hill, before the 0 m mark.
+export const startLine = course.start;
+// Karts wait in the middle of these painted lanes.
+export const lanes = [-7.2, -2.4, 2.4, 7.2];
+// The road and scenery begin a little behind them.
+export const roadStart = startLine - 16;
+// Distance from the start to the finish.
+export const fullLength = length - startLine;
 // A wrecked kart scrapes along walls and loses part of the usual speed.
 const wreckedWallDrag = 0.6;
 // Distance and downhill grade (positive downhill). Blend each change with
 // a cosine and integrate it so road height and acceleration stay continuous.
 const profile = course.profile;
 const grades: number[] = [],
-  heights = [0];
+  heights: number[] = [];
+// The road goes on level behind the start hill.
+const top = profile[0][0];
 let section = 0;
-for (let s = 0; s <= length + 150; s++) {
+for (let s = top; s <= length + 150; s++) {
   while (section < profile.length - 2 && s > profile[section + 1][0]) section++;
   const [start, a] = profile[section],
     [end, b] = profile[section + 1];
-  grades[s] =
+  grades[s - top] =
     a +
     (b - a) *
       0.5 *
       (1 - Math.cos(Math.PI * Math.min(1, (s - start) / (end - start))));
-  if (s) heights[s] = heights[s - 1] - (grades[s - 1] + grades[s]) / 2;
 }
+// Heights are measured from the 0 m mark.
+const drop = (k: number) => (grades[k - 1] + grades[k]) / 2;
+heights[-top] = 0;
+for (let k = 1 - top; k < grades.length; k++)
+  heights[k] = heights[k - 1] - drop(k);
+for (let k = -top; k > 0; k--) heights[k - 1] = heights[k] + drop(k);
 function sample(values: number[], s: number) {
-  const k = Math.floor(s);
-  return values[k] + (values[k + 1] - values[k]) * (s - k);
+  const k = Math.floor(s),
+    i = k - top;
+  return values[i] + (values[i + 1] - values[i]) * (s - k);
 }
-export const grade = (s: number) => (s < 0 ? grades[0] : sample(grades, s));
+export const grade = (s: number) => (s < top ? 0 : sample(grades, s));
 export const elevation = (s: number) =>
-  s < 0 ? -s * grades[0] : sample(heights, s);
+  s < top ? heights[0] : sample(heights, s);
 export const ramps = course.ramps.map(([s]) => s);
 // The road widens from start, divides at split, meets at join and is back to
 // its normal width at end. Route -1 has a jump. Route 1 has a slalom
@@ -46,6 +62,14 @@ export function spread(s: number) {
   const u = Math.min(s - fork.start, fork.end - s) / blend;
   return u <= 0 ? 0 : 8 * (1 - Math.cos(Math.PI * Math.min(1, u)));
 }
+// The start is wide enough for four karts side by side.
+export function apron(s: number) {
+  const { width, hold, end } = course.apron;
+  const u = Math.min(1, Math.max(0, (end - s) / (end - hold)));
+  return width * 0.5 * (1 - Math.cos(Math.PI * u));
+}
+// Extra half width of the undivided road.
+export const extra = (s: number) => spread(s) + apron(s);
 // Divide where the two half roads are wide enough to stand side by side.
 fork.split = fork.start + (blend / Math.PI) * Math.acos(1 - 6.8 / 8);
 fork.join = fork.start + fork.end - fork.split;
@@ -332,7 +356,10 @@ export class Race {
   stopped = false;
   private score() {
     const finished = !this.gameOver;
-    const progress = Math.min(1, Math.max(0, this.s / length));
+    const progress = Math.min(
+      1,
+      Math.max(0, (this.s - startLine) / fullLength),
+    );
     const timePoints =
       this.time > 0 ? Math.round((1_000_000 * progress ** 2) / this.time) : 0;
     const destructionPoints = finished ? 0 : 1000;
@@ -402,7 +429,7 @@ export class Race {
       }
     }
   }
-  private lastRollS = -100;
+  private lastRollS = -Infinity;
 
   loops = 0;
   // Angle travelled round the pipe since entering it or falling off its wall.
@@ -532,7 +559,7 @@ export class Race {
 
   // Steers along bends by itself, although not enough to replace the driver.
   assist = true;
-  s = 0;
+  s = startLine;
   // Measured from the centre of the current route.
   x = 0;
   route: Route = 0;
@@ -1058,9 +1085,8 @@ export class Race {
     this.detach();
     return true;
   }
-  // Extra half width while the undivided road opens and closes.
   private get widening() {
-    return this.route ? 0 : spread(this.s);
+    return this.route ? 0 : extra(this.s);
   }
   get offRoad() {
     return Math.abs(this.x) > pipeHalf(this.s, 5.6) + this.widening;
@@ -1258,7 +1284,7 @@ export class Race {
       const dir = Math.sign(this.x);
       this.x = dir * (edge - 0.01);
       // The wall itself moves sideways where the road widens or narrows.
-      const wall = this.route ? 0 : rate(spread, this.s) * this.v;
+      const wall = this.route ? 0 : rate(extra, this.s) * this.v;
 
       // Project the velocity relative to the road onto the wall normal.
       const incoming = Math.max(0, dir * this.vx - wall);
@@ -1397,8 +1423,11 @@ export function bump(a: Race, b: Race) {
     a.vx -= impulse * share;
     b.vx += impulse * (1 - share);
   } else {
-    a.s = Math.max(0, Math.min(length - 0.0001, a.s - depth * share));
-    b.s = Math.max(0, Math.min(length - 0.0001, b.s + depth * (1 - share)));
+    a.s = Math.max(startLine, Math.min(length - 0.0001, a.s - depth * share));
+    b.s = Math.max(
+      startLine,
+      Math.min(length - 0.0001, b.s + depth * (1 - share)),
+    );
     a.v = Math.max(0, a.v - impulse * share);
     b.v = Math.max(0, b.v + impulse * (1 - share));
   }

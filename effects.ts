@@ -8,7 +8,7 @@ import {
   grade,
   heading,
   length,
-  spread,
+  extra,
   type Race,
 } from "./race";
 
@@ -223,7 +223,7 @@ export function rush(r: Race, dt: number) {
     const side = Math.random() < 0.5 ? -1 : 1;
     const x =
       center(s, r.route) +
-      side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : spread(s)));
+      side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : extra(s)));
     f.p.set(x, surface(s, x) + 0.7 + Math.random() * 4.2, -s);
     f.v.set(-heading(s, r.route), grade(s), 1).multiplyScalar(8 + speed * 10);
     f.size.set(0.045, 0.045, 1.4 + speed * 2.6);

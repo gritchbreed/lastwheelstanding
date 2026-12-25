@@ -133,6 +133,16 @@ export function wheelSound() {
   for (const [i, f] of [523, 787, 1240].entries())
     tone("square", 0.09, 0.55 - i * 0.1, f, f * 0.93, 0.03 * i);
 }
+// The lights before the start, then the gate falling onto the boards.
+export function beepSound() {
+  tone("square", 0.12, 0.16, 660, 655);
+}
+export function gateSound() {
+  tone("square", 0.14, 0.42, 1320, 1310);
+  hiss(0.6, 0.2, "bandpass", 1900, 420, 0.004, 1.4);
+  tone("triangle", 0.6, 0.24, 190, 62, 0.05);
+  tone("square", 0.07, 0.3, 940, 870, 0.05);
+}
 function cheerSound(big: boolean) {
   hiss(big ? 0.4 : 0.2, big ? 1.7 : 0.9, "bandpass", 750, 1250, 0.18, 0.7);
 }

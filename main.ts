@@ -1,8 +1,10 @@
 import { workshop } from "./workshop";
 import { burst, resetFx, rush, severity, updateFx } from "./effects";
 import {
+  beepSound,
   boxSound,
   crashSound,
+  gateSound,
   isMuted,
   pauseSound,
   resumeSound,
@@ -34,6 +36,9 @@ import {
   center,
   heading,
   length,
+  startLine,
+  fullLength,
+  lanes,
   grade,
   elevation,
   banks,
@@ -61,6 +66,8 @@ import {
   makeRival,
   camera,
   overhead,
+  signal,
+  dropGate,
   lean,
   cushion,
   cart,
@@ -235,10 +242,10 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
   );
 }
 function grid() {
-  race.x = duel ? -2.15 : 0;
+  race.x = lanes[1];
   cpu = duel ? new Race() : undefined;
   if (cpu) {
-    cpu.x = 2.15;
+    cpu.x = lanes[2];
     cpu.hits = race.hits;
     const opponent = cpu;
     cpu.wheelLost = (i) => {
@@ -247,10 +254,26 @@ function grid() {
   }
 }
 grid();
+// Seconds until the gate drops. Nothing moves and no time counts before that.
+let hold = 0;
+// The lights show red for the first half and yellow for the second.
+const wait = { first: 2, again: 1 };
+let half = 1,
+  lamp = 0;
+function light(next: number) {
+  lamp = next;
+  signal(next);
+  if (next) beepSound();
+  else gateSound();
+}
 function start() {
   // Rotating back to landscape shows the menu again.
   if (!world || upright.matches) return;
   startSound();
+  // Trying again must stay quick.
+  hold = playing || race.time ? wait.again : wait.first;
+  half = hold / 2;
+  light(2);
   steering.begin();
   viewAim = viewTrail = viewRoute = 0;
   clean(Infinity);
@@ -370,7 +393,7 @@ function finish() {
       " m · Body " +
       Math.ceil(race.body) +
       "% · " +
-      Math.floor(Math.min(length, race.s)) +
+      Math.floor(Math.min(length, race.s) - startLine) +
       " m</div>",
     cpu
       ? ""
@@ -651,7 +674,7 @@ function draw(dt: number) {
   const lifted = (at: number, worldX: number) =>
     rise(at, worldX - center(at, race.route));
   camera.position.set(
-    px + trail(race.route) + viewTrail - 2.35 * intro + (preview ? 2.15 : 0),
+    px + trail(race.route) + viewTrail - 1.1 * intro + (preview ? lanes[2] : 0),
     py +
       (high ? 6.6 : 3.85) +
       elevation(s - back) -
@@ -664,8 +687,14 @@ function draw(dt: number) {
     -s + back,
   );
   camera.position.y += lifted(s - back, camera.position.x);
+  // The level top behind the gate would hide the karts from a camera far back.
+  if (s < startLine + 20)
+    camera.position.y += Math.max(
+      0,
+      slope * back - (elevation(s - back) - elevation(s)) - 1.75,
+    );
   camera.lookAt(
-    aim(race.route) + viewAim + 3.55 * intro,
+    aim(race.route) + viewAim + 1.6 * intro,
     elevation(s + 8) +
       8 * 0.22 +
       0.24 -
@@ -738,6 +767,7 @@ function draw(dt: number) {
       cushion.position.z = -cushionAt - crush * 1.55;
     }
   } else cushion.position.z = -cushionAt;
+  dropGate(time);
   sky.position.set(px, py, -s);
   const percent = Math.round(slope * 100);
   $("#grade").textContent =
@@ -746,7 +776,8 @@ function draw(dt: number) {
   $("#clock").textContent = format(time);
   $("strong").textContent = String(Math.round(v * 3.6));
   $("#remaining").textContent = Math.max(0, Math.ceil(length - s)) + " m left";
-  $("#progress").style.width = Math.min(100, (100 * s) / length) + "%";
+  $("#progress").style.width =
+    Math.min(100, (100 * (s - startLine)) / fullLength) + "%";
   for (const [id, value] of [
     ["brake", brake],
     ["body", body],
@@ -800,57 +831,61 @@ function draw(dt: number) {
   $("#notice").classList.toggle("urgent", playing && urgent);
   $("#notice").textContent = !playing
     ? ""
-    : warning && !roll && brake > 0
-      ? (outside(next) > 0 ? "◀ LEFT" : "RIGHT ▶") +
-        "　" +
-        (urgent ? "BRAKE! " : "") +
-        limit +
-        " km/h　" +
-        Math.max(0, Math.ceil(distance)) +
-        " m"
-      : time < until &&
-          !(time < until - 0.62 && $("#impact").textContent === msg)
-        ? msg
-        : time < 1
-          ? "GO!"
-          : row
-            ? row[1] < 0
-              ? say("HAY! KEEP RIGHT ▶")
-              : say("HAY! ◀ KEEP LEFT")
-            : choosing
-              ? "◀ JUMP   /   SLALOM ▶"
-              : playing && !race.loops && Math.abs(race.turned) > 4
-                ? "LET GO, OR HOLD FOR A RISKY 2ND LOOP!"
-                : playing &&
-                    s > pipe.start - 70 &&
-                    s < pipe.end - 105 &&
-                    !race.loops &&
-                    Math.abs(race.pose.angle) < 0.7
-                  ? v * 3.6 > 155
-                    ? "◀ TURN IN AT THE ENTRANCE FOR 2 LOOPS ▶"
-                    : v * 3.6 > 140
-                      ? "◀ HOLD A TURN TO LOOP ▶"
-                      : "TOO SLOW TO LOOP! STAY LOW"
-                  : bank
-                    ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
-                      "　BANK! RIDE HIGH"
-                    : ramp
-                      ? rampSide(ramp) < 0
-                        ? "◀ JUMP   /   BYPASS ▶"
-                        : "◀ BYPASS   /   JUMP ▶"
-                      : obstacles.some(
-                            ([t, , route]) =>
-                              isWall(t) &&
-                              route === race.route &&
-                              t > s &&
-                              t < s + 48,
-                          )
-                        ? "SMASH THROUGH!"
-                        : brake === 0
-                          ? "BRAKES GONE"
-                          : brake < 20
-                            ? "LOW BRAKES"
-                            : "";
+    : hold > 0
+      ? lamp > 1
+        ? "READY"
+        : "SET"
+      : warning && !roll && brake > 0
+        ? (outside(next) > 0 ? "◀ LEFT" : "RIGHT ▶") +
+          "　" +
+          (urgent ? "BRAKE! " : "") +
+          limit +
+          " km/h　" +
+          Math.max(0, Math.ceil(distance)) +
+          " m"
+        : time < until &&
+            !(time < until - 0.62 && $("#impact").textContent === msg)
+          ? msg
+          : time < 1
+            ? "GO!"
+            : row
+              ? row[1] < 0
+                ? say("HAY! KEEP RIGHT ▶")
+                : say("HAY! ◀ KEEP LEFT")
+              : choosing
+                ? "◀ JUMP   /   SLALOM ▶"
+                : playing && !race.loops && Math.abs(race.turned) > 4
+                  ? "LET GO, OR HOLD FOR A RISKY 2ND LOOP!"
+                  : playing &&
+                      s > pipe.start - 70 &&
+                      s < pipe.end - 105 &&
+                      !race.loops &&
+                      Math.abs(race.pose.angle) < 0.7
+                    ? v * 3.6 > 155
+                      ? "◀ TURN IN AT THE ENTRANCE FOR 2 LOOPS ▶"
+                      : v * 3.6 > 140
+                        ? "◀ HOLD A TURN TO LOOP ▶"
+                        : "TOO SLOW TO LOOP! STAY LOW"
+                    : bank
+                      ? (outside(bank) < 0 ? "RIGHT ▶" : "◀ LEFT") +
+                        "　BANK! RIDE HIGH"
+                      : ramp
+                        ? rampSide(ramp) < 0
+                          ? "◀ JUMP   /   BYPASS ▶"
+                          : "◀ BYPASS   /   JUMP ▶"
+                        : obstacles.some(
+                              ([t, , route]) =>
+                                isWall(t) &&
+                                route === race.route &&
+                                t > s &&
+                                t < s + 48,
+                            )
+                          ? "SMASH THROUGH!"
+                          : brake === 0
+                            ? "BRAKES GONE"
+                            : brake < 20
+                              ? "LOW BRAKES"
+                              : "";
   if (playing && choosing && body < 40)
     $("#notice").textContent = "LOW BODY! TAKE SLALOM ▶";
   if (playing && ramp && body < 40 && !warning && time >= until)
@@ -868,7 +903,9 @@ function draw(dt: number) {
   }
   if (playing && (race.stopped || race.gameOver) && cpu && !cpu.result) {
     $("#notice").textContent =
-      "CPU RUN  ▶▶  " + Math.floor((cpu.s / length) * 100) + "%";
+      "CPU RUN  ▶▶  " +
+      Math.floor(((cpu.s - startLine) / fullLength) * 100) +
+      "%";
     $("#notice").classList.remove("urgent");
   }
   document.body.classList.toggle("coasting", playing && !!race.result);
@@ -889,7 +926,12 @@ function loop(now: number) {
     requestAnimationFrame(loop);
     return;
   }
-  if (playing) {
+  if (playing && hold > 0) {
+    hold -= dt;
+    const next = Math.max(0, Math.ceil(hold / half));
+    if (next !== lamp) light(next);
+    if (hold <= 0) acc = -hold;
+  } else if (playing) {
     acc += dt;
     const digital =
       Number(held("ArrowRight") || keys.has("KeyD")) -

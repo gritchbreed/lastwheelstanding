@@ -21,6 +21,10 @@ export type Course = {
   id: string;
   name: string;
   theme: "hills" | "neon";
+  // Where the karts wait, before the 0 m mark which all other positions use.
+  start: number;
+  // Extra width on each side at the start. It ends gradually after hold.
+  apron: { width: number; hold: number; end: number };
   length: number;
   // How fast braking uses up the brakes.
   brakeWear: number;
@@ -57,12 +61,19 @@ const hills: Course = {
   id: "hills",
   name: "SCRAP HILL",
   theme: "hills",
+  start: -70,
+  apron: { width: 3, hold: -22, end: 40 },
   length: later(2020),
   // Calibrated so that the standard kart, slowing to 58 km/h at each tight
   // bend, runs out of brakes at about 60% of the course.
-  brakeWear: 2.43,
+  brakeWear: 2.24,
   lead: -0.52,
   profile: [
+    // The start hill: a flat top, a steep drop and a dip to level out in.
+    [-76, 0],
+    [-73, 0.9],
+    [-48, 0.9],
+    [-22, 0.02],
     [0, 0.22],
     [42, 0.22],
     [89, 0.52],
@@ -184,10 +195,17 @@ const neon: Course = {
   id: "neon",
   name: "NEON DROP",
   theme: "neon",
+  start: -70,
+  apron: { width: 3, hold: -22, end: 40 },
   length: 2360,
   brakeWear: 2.6,
   lead: 0.4,
   profile: [
+    // The start hill: a flat top, a steep drop and a dip to level out in.
+    [-76, 0],
+    [-73, 0.9],
+    [-48, 0.9],
+    [-22, 0.02],
     [0, 0.28],
     [40, 0.28],
     [90, 0.4],

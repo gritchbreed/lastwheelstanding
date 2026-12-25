@@ -7,6 +7,8 @@ import {
   standard,
   turns,
   length,
+  startLine,
+  fullLength,
   ramps,
   rampSide,
   walls,
@@ -83,7 +85,7 @@ for (const result of [
     "Brake failure",
     Math.round(result.failure),
     "m",
-    ((100 * result.failure) / length).toFixed(2) + "%",
+    ((100 * (result.failure - startLine)) / fullLength).toFixed(2) + "%",
   );
 }
 // Each hay row blocks one side and leaves a clear line on the other.
@@ -120,7 +122,7 @@ console.log(hayRows.length, "hay rows passed");
 const parked = new Race();
 for (let i = 0; i < 2400; i++) parked.step(1 / 120, 0, true);
 assert.equal(parked.brake, 100);
-assert.equal(parked.s, 0);
+assert.equal(parked.s, startLine);
 
 // Repeat the same approach, varying only the steering during flight.
 function landing(input, speed = 28) {
@@ -419,7 +421,8 @@ console.log("Driver lean, steady jumps, damage and finish scoring passed");
 
 function wallHit(vx, mass = 140, durability = 100) {
   const r = new Race({ ...standard, mass, durability });
-  r.s = 5;
+  // The road is wider before 40 m.
+  r.s = 45;
   r.x = r.tuning.edge;
   r.v = 30;
   r.vx = vx;
@@ -432,7 +435,7 @@ assert.ok(wallHit(10, 180) > wallHit(10));
 assert.ok(wallHit(10, 140, 160) < wallHit(10));
 const rear = new Race(),
   front = new Race();
-front.s = 2.9;
+front.s = startLine + 2.9;
 rear.v = 30;
 front.v = 10;
 bump(rear, front);
@@ -453,7 +456,7 @@ assert.ok(
 
 function dnf(progress, time) {
   const r = new Race();
-  r.s = length * progress;
+  r.s = startLine + fullLength * progress;
   r.time = time;
   r.wheelCount = 1;
   r.body = 0;

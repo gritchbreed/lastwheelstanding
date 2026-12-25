@@ -12,6 +12,7 @@ import {
   elevation,
   pipe,
   fork,
+  apron,
 } from "./race";
 import type { Kit } from "./scene";
 
@@ -277,10 +278,20 @@ export function neonCity(kit: Kit) {
     const c = Math.floor(s / 6) % 2 ? 0x1d1938 : 0x211c40;
     strip(s, s + 1, -160, 160, h, c, under(s + 1) - h);
     if (s >= highwayEnd) return;
-    strip(s, s + 1, -12.2, 12.2, -0.07, 0x35305a);
+    const half = 12.2 + apron(s);
+    strip(s, s + 1, -half, half, -0.07, 0x35305a);
     for (const side of [-1, 1]) {
-      prop(night.concrete, s, side * 12.2, -0.5, 0.4, 1.8, 1.08);
-      prop(edgeColor(s, side), s, side * 12.43, -0.2, 0.06, 0.16, 1.08, glow);
+      prop(night.concrete, s, side * half, -0.5, 0.4, 1.8, 1.08);
+      prop(
+        edgeColor(s, side),
+        s,
+        side * (half + 0.23),
+        -0.2,
+        0.06,
+        0.16,
+        1.08,
+        glow,
+      );
       if (s % 36 === 0) prop(0x3d3766, s, side * 8, -13, 2, 25, 2);
     }
   }
@@ -456,14 +467,15 @@ export function neonCity(kit: Kit) {
       }
       return;
     }
+    const half = 7.9 + apron(s);
     for (const [d, c] of [
       [-1, a],
       [1, b],
     ]) {
-      prop(night.dark, s, d * 7.9, 3.3, 0.5, 7.4, 0.5);
-      prop(c, s - 0.28, d * 7.9, 3.4, 0.16, 7, 0.06, glow);
-      prop(night.dark, s, d * 3.95, 7, 7.9, 0.5, 0.5);
-      prop(c, s - 0.28, d * 3.95, 7, 7.7, 0.16, 0.06, glow);
+      prop(night.dark, s, d * half, 3.3, 0.5, 7.4, 0.5);
+      prop(c, s - 0.28, d * half, 3.4, 0.16, 7, 0.06, glow);
+      prop(night.dark, s, (d * half) / 2, 7, half, 0.5, 0.5);
+      prop(c, s - 0.28, (d * half) / 2, 7, half - 0.2, 0.16, 0.06, glow);
     }
   }
   // Boards above the crowd show a ramp hidden behind the top of a slope.
@@ -480,18 +492,24 @@ export function neonCity(kit: Kit) {
     sign(g, "▲ JUMP", 0, 4.1, 0, 3.2, 1.4, "#17142e", "#ff5fae");
     kit.scene.add(g);
   }
-  function gate(group: T.Group, text: string) {
+  function gate(group: T.Group, text: string, wide = 0) {
     const lit = (c: number, x: number, y: number, w: number, h: number) => {
       const m = part(group, c, x, y, 0.36, w, h, 0.06);
       m.material = new T.MeshBasicMaterial({ color: c }) as never;
     };
     for (const side of [-1, 1]) {
-      part(group, night.dark, side * 7.3, 3.3, 0, 0.9, 6.8, 0.66);
-      lit(side < 0 ? night.pink : night.cyan, side * 7.3, 3.2, 0.24, 6);
+      part(group, night.dark, side * (7.3 + wide), 3.3, 0, 0.9, 6.8, 0.66);
+      lit(
+        side < 0 ? night.pink : night.cyan,
+        side * (7.3 + wide),
+        3.2,
+        0.24,
+        6,
+      );
     }
-    part(group, night.dark, 0, 6.5, 0, 15.5, 2.3, 0.66);
-    lit(night.lime, 0, 7.55, 15, 0.12);
-    lit(night.lime, 0, 5.45, 15, 0.12);
+    part(group, night.dark, 0, 6.5, 0, 15.5 + 2 * wide, 2.3, 0.66);
+    lit(night.lime, 0, 7.55, 15 + 2 * wide, 0.12);
+    lit(night.lime, 0, 5.45, 15 + 2 * wide, 0.12);
     sign(group, text, 0, 6.5, 0.38, 7.4, 1.75, "#17142e", "#ff5fae");
     for (const side of [-1, 1])
       for (let i = 0; i < 4; i++)
