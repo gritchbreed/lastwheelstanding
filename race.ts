@@ -296,8 +296,11 @@ export function dynamics(p: Spec) {
     (((standard.wheelbase / p.wheelbase) * Math.tan((p.lock * Math.PI) / 180)) /
       Math.tan((standard.lock * Math.PI) / 180)) *
     Math.sqrt(balance);
+  // Tires carry a heavier kart slightly less well for its weight.
   const grip =
-    ((p.grip / 100) * Math.pow(p.tireWidth / standard.tireWidth, 0.27)) /
+    ((p.grip / 100) *
+      Math.pow(massRatio, 0.1) *
+      Math.pow(p.tireWidth / standard.tireWidth, 0.27)) /
     Math.sqrt(roll);
   const yaw =
     (massRatio * (standard.length ** 2 + standard.width ** 2)) /
@@ -315,8 +318,8 @@ export function dynamics(p: Spec) {
     grip,
     yaw,
     brake,
-    // Independent of mass, otherwise heavy karts are simply faster downhill.
-    drag: 0.00265 * (p.drag / 100),
+    // The same air force slows a heavy kart less.
+    drag: 0.00265 * (p.drag / 100) * massRatio,
     // The gravity used here already includes the standard rolling resistance.
     rolling: 0.6 * (p.rolling / 100 - 1),
     wear: brakeWearMultiplier / massRatio / (p.brakeLife / 100),

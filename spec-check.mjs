@@ -77,4 +77,15 @@ const grip = (changes) => dynamics({ ...standard, ...changes }).grip;
 assert.equal(grip({}), 1);
 assert.ok(grip({ height: 0.5 }) > 1 && grip({ height: 0.8 }) < 1);
 assert.ok(grip({ track: 2.8 }) > 1 && grip({ track: 2.1 }) < 1);
+// Heavy karts are faster on a long steep slope, but grip slightly less.
+const coast = (mass) => {
+  const r = new Race({ ...standard, mass });
+  r.s = 1660;
+  r.v = 40;
+  for (let i = 0; i < 120; i++) r.step(1 / 120, 0, false);
+  return r.v;
+};
+assert.ok(coast(200) > coast(140) && coast(140) > coast(90));
+assert.ok(grip({ mass: 200 }) < 1 && grip({ mass: 200 }) > 0.95);
+assert.ok(grip({ mass: 90 }) > 1);
 console.log("Separate effects passed");

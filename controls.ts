@@ -29,7 +29,7 @@ export const controls: [
     90,
     200,
     5,
-    "Includes driver. More mass means longer stops",
+    "Includes driver. Heavier is faster but harder to stop",
   ],
   [
     "length",
