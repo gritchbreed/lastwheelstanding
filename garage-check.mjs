@@ -26,7 +26,7 @@ try {
   assert.ok(!(await canvas.screenshot()).equals(rotated));
   await p.click("#defaults");
 
-  assert.equal(await p.locator("#setup input").count(), 18);
+  assert.equal(await p.locator("#setup input").count(), 17);
   await p.locator("#spec-wheelbase").press("End");
   assert.ok(await p.isDisabled("#apply"));
   await p.click("#defaults");
@@ -45,13 +45,15 @@ try {
     for (const key of ["drag", "rolling", "brakeLife"]) delete old[key];
     localStorage.setItem(
       "boxcart.spec.v1",
-      JSON.stringify({ ...old, width: 2.97, mass: 150 }),
+      JSON.stringify({ ...old, width: 2.97, mass: 150, grip: 120 }),
     );
   });
   await p.reload();
   await p.click("#garage");
   assert.equal(await p.inputValue("#spec-mass"), "150");
   assert.equal(await p.inputValue("#spec-drag"), "110");
+  // The former grip value becomes a wider tire.
+  assert.equal(await p.inputValue("#spec-tireWidth"), "0.29");
   assert.equal(await p.inputValue("#spec-brakeLife"), "100");
   await p.click("#defaults");
   await p.click("#apply");

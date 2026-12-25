@@ -15,6 +15,16 @@ export function loadSpec(): Spec {
       p.drag ??= Math.round((100 * p.width) / standard.width);
       for (const key of ["durability", "brakeLife", "rolling"] as const)
         p[key] ??= standard[key];
+      // Grip used to be a separate value. Find the width which gives the same.
+      if (p.grip !== undefined) {
+        const grip =
+          (p.grip / 100) * Math.pow(p.tireWidth / standard.tireWidth, 0.27);
+        const width = standard.tireWidth * Math.pow(grip, 1 / 0.9);
+        const room = Math.min(0.32, p.width - p.track);
+        p.tireWidth =
+          Math.round(100 * Math.max(0.15, Math.min(room, width))) / 100;
+        delete p.grip;
+      }
     }
     if (
       p &&

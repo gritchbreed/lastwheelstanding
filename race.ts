@@ -277,7 +277,6 @@ export const standard = Object.freeze({
   height: 0.72,
   diameter: 0.9,
   tireWidth: 0.24,
-  grip: 100,
   lock: 28,
   braking: 100,
   brakeLife: 100,
@@ -296,11 +295,11 @@ export function dynamics(p: Spec) {
     (((standard.wheelbase / p.wheelbase) * Math.tan((p.lock * Math.PI) / 180)) /
       Math.tan((standard.lock * Math.PI) / 180)) *
     Math.sqrt(balance);
+  // Width stands for the whole tire, so it matters more than on a real kart.
   // Tires carry a heavier kart slightly less well for its weight.
   const grip =
-    ((p.grip / 100) *
-      Math.pow(massRatio, 0.1) *
-      Math.pow(p.tireWidth / standard.tireWidth, 0.27)) /
+    (Math.pow(massRatio, 0.1) *
+      Math.pow(p.tireWidth / standard.tireWidth, 0.9)) /
     Math.sqrt(roll);
   const yaw =
     (massRatio * (standard.length ** 2 + standard.width ** 2)) /

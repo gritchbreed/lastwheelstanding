@@ -50,7 +50,6 @@ const cases = {
   height: [0.86, "bank"],
   diameter: [0.75, "spin"],
   tireWidth: [0.17, "drift"],
-  grip: [75, "drift"],
   lock: [20, "x"],
   braking: [120, "distance"],
   spring: [70, "compression"],
@@ -75,6 +74,7 @@ for (const key of Object.keys(standard)) {
 // Lower and wider karts grip better. Higher and narrower ones grip worse.
 const grip = (changes) => dynamics({ ...standard, ...changes }).grip;
 assert.equal(grip({}), 1);
+assert.ok(grip({ tireWidth: 0.15 }) < 0.7 && grip({ tireWidth: 0.32 }) > 1.25);
 assert.ok(grip({ height: 0.5 }) > 1 && grip({ height: 0.8 }) < 1);
 assert.ok(grip({ track: 2.8 }) > 1 && grip({ track: 2.1 }) < 1);
 // Heavy karts are faster on a long steep slope, but grip slightly less.
