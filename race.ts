@@ -324,9 +324,10 @@ const secondLap = { cost: 2, speed: 1.3 };
 // Low and wide karts need more.
 const roofSpeed = 37;
 const rollSpeed = 39.5;
-// Far enough for a kart with working brakes to stop before the cushion.
-export const cushionAt = length + 60;
+// Far enough for working brakes to slow a kart down to a gentle touch.
+export const cushionAt = length + 50;
 const runoutTime = 5;
+const touchSpeed = 4;
 // Faster than this (m/s), the cushion takes the rest of the kart apart.
 const wreckSpeed = 15;
 // A bare frame scraping along the road. Gravity still wins on steep slopes.
@@ -413,23 +414,22 @@ export class Race {
       total: timePoints + crowd,
     });
   }
-  private applyBrakes(dt: number) {
+  // Full force unless less is needed (m/s²). Softer braking also wears less.
+  private applyBrakes(dt: number, needed = Infinity) {
+    const force = () =>
+      this.tuning.brake * (this.brake > 40 ? 19 : 13 + this.brake * 0.15);
+    const share = Math.min(1, needed / force());
     this.brake = Math.max(
       0,
       this.brake -
         // Stopping a heavier kart puts more energy into the brakes.
         dt *
+          share *
           this.tuning.wear *
           Math.min(1, this.v / 2) *
           (1.8 + 0.0058 * this.v ** 2),
     );
-    this.v = Math.max(
-      0,
-      this.v -
-        dt *
-          this.tuning.brake *
-          (this.brake > 40 ? 19 : 13 + this.brake * 0.15),
-    );
+    this.v = Math.max(0, this.v - dt * share * force());
   }
   // Height of the frame once the kart has settled on what is left of it.
   private rest = 0;
@@ -477,7 +477,12 @@ export class Race {
             (dt * (21.64 * slope - 20 * frameFriction(this.v))) /
               Math.hypot(1, slope),
         );
-      if (rolls && down && braking && this.brake > 0) this.applyBrakes(dt);
+      // Spread the braking over the way left, to nudge the cushion and stop.
+      if (rolls && down && braking && this.brake > 0 && this.v > touchSpeed)
+        this.applyBrakes(
+          dt,
+          (this.v ** 2 - touchSpeed ** 2) / (2 * Math.max(0.1, limit - this.s)),
+        );
       this.s += this.v * dt;
       if (rolls) this.spin += (this.v * dt) / this.tuning.radius;
       if (this.s >= limit) {

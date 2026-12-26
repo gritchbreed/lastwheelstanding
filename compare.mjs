@@ -425,7 +425,7 @@ for (const speed of [5, 32]) {
   assert.equal(r.result, score);
   assert.equal(r.time, score.time);
 }
-// Beyond the line, good brakes stop the kart before the cushion. Without them
+// Beyond the line, good brakes bring the kart to a gentle touch. Without them
 // it hits the cushion and falls apart, which leaves the score alone.
 for (const kmh of [115, 150])
   for (const [brake, braking] of [
@@ -450,7 +450,8 @@ for (const kmh of [115, 150])
     }
     const stops = brake > 0 && braking;
     assert.ok(t < 5.1);
-    assert.equal(r.impactTime < 0, stops);
+    assert.ok(r.impactTime > 0);
+    assert.ok(stops ? r.impactSpeed < 8 : r.impactSpeed > 25);
     assert.equal(lost.length, stops ? 0 : 4);
     assert.equal(r.wheelCount, stops ? 4 : 0);
     assert.ok(r.x > 0.5, "The driver can still steer");
