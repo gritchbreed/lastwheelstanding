@@ -1,6 +1,6 @@
 // standalone.mjs replaces the version with a hash of the published files.
 const prefix = "last-wheel-standing-";
-const version = "8fe798c0f220";
+const version = "42f5012df5ab";
 const cacheName = prefix + version;
 const files = [
   "./",

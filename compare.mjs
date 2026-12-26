@@ -183,6 +183,31 @@ for (const wall of walls) {
     race.x = i / 10;
     while (race.s < wall + 2) race.step(1 / 120, 0, false);
     assert.ok(race.hits.size > 0);
+    // Two columns struck at once still count as one wall.
+    assert.equal(race.smashPoints, 100);
+  }
+}
+// Crates pay when they break. Hay never does, and neither does a crate that
+// has already moved away.
+for (const [i, [s, x, route, hay]] of obstacles.entries()) {
+  if (walls.includes(s) || route) continue;
+  for (const there of [true, false]) {
+    const race = new Race();
+    race.s = s - 1.5;
+    race.x = x;
+    race.v = 20;
+    obstacles.forEach((_, j) => j !== i && race.hits.add(j));
+    race.hitBox = () => there;
+    const gains = [];
+    race.scored = (label, points) => gains.push([label, points]);
+    while (race.s < s + 0.5) race.step(1 / 120, 0, false);
+    assert.ok(race.hits.has(i));
+    const paid = there && !hay;
+    assert.equal(race.smashPoints, paid ? 50 : 0);
+    assert.deepEqual(
+      gains.filter(([label]) => label === "BOX BLAST"),
+      paid ? [["BOX BLAST", 50]] : [],
+    );
   }
 }
 console.log(

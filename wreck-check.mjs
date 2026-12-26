@@ -14,6 +14,14 @@ try {
   });
   // Repeated slow wall scrapes no longer destroy a kart. Zigzag at speed.
   await p.addInitScript(() => {
+    // Lines disappear quickly, so note them as they are added.
+    window.gains = [];
+    addEventListener("DOMContentLoaded", () =>
+      new MutationObserver((changes) => {
+        for (const c of changes)
+          for (const line of c.addedNodes) window.gains.push(line.textContent);
+      }).observe(document.querySelector("#gains"), { childList: true }),
+    );
     const frame = requestAnimationFrame.bind(window);
     let t = performance.now(),
       previous = "";
@@ -55,12 +63,25 @@ try {
     { timeout: 90000 },
   );
   await p.screenshot({ path: "test-output/wreck.jpg" });
+  const gains = () => p.evaluate(() => window.gains);
+  assert.ok((await gains()).includes("+300WHEEL LOST"));
+  // Without the lines in the middle, the last one shows at the right.
+  await p.keyboard.press("p");
+  assert.equal(await p.locator("#gains div").count(), 0);
+  const seen = (await gains()).length;
   await p.waitForSelector("#result:visible", { timeout: 60000 });
 
   await p.waitForTimeout(850);
   await p.screenshot({ path: "test-output/over.jpg" });
   assert.match(await p.innerText("#result"), /GAME OVER/);
   assert.equal(await p.innerText("#wheels"), "0 / 4");
+  assert.equal((await gains()).length, seen);
+  assert.equal(await p.innerText("#menu .points"), "POINTS OFF");
+  await p.reload();
+  await p.waitForSelector("#start:enabled");
+  assert.equal(await p.innerText("#menu .points"), "POINTS OFF");
+  await p.click("#menu .points");
+  assert.equal(await p.innerText("#menu .points"), "POINTS ON");
   await p.click("#start");
   await p.waitForFunction(
     () => document.querySelector("#wheels").textContent === "4 / 4",

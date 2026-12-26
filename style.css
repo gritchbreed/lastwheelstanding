@@ -1749,6 +1749,7 @@ body.end #menu {
 }
 #steering button,
 #menu #assist,
+#menu .points,
 #menu .sound {
   background: #123843;
   color: white;
@@ -1761,12 +1762,14 @@ body.end #menu {
   transform: skew(-8deg);
   box-shadow: 2px 3px var(--ink);
 }
-#menu #assist {
+#menu #assist,
+#menu .points {
   transform: skew(-8deg);
   box-shadow: 2px 3px var(--ink);
 }
 #steering button[aria-pressed="true"],
-#menu #assist[aria-pressed="true"] {
+#menu #assist[aria-pressed="true"],
+#menu .points[aria-pressed="true"] {
   background: #70deff;
   color: var(--ink);
 }
@@ -1784,6 +1787,7 @@ body.end #menu {
   }
   #steering button,
   #menu #assist,
+  #menu .points,
   #menu .sound {
     padding: 6px 12px;
   }
@@ -1824,6 +1828,7 @@ body.end #menu {
 @media (max-width: 380px), (max-height: 400px) {
   #steering button,
   #menu #assist,
+  #menu .points,
   #menu .sound {
     font-size: 12px;
     padding: 5px 8px;
@@ -1835,6 +1840,7 @@ body.end #menu {
     flex-wrap: nowrap;
   }
   body.end #menu .sound,
+  body.end #menu .points,
   body.end #steerNote {
     display: none;
   }
@@ -1843,6 +1849,79 @@ body.end #menu {
     padding: 6px;
     font-size: 12px;
     min-height: 37px;
+  }
+}
+
+/* Points for the last actions, just below the large titles above the road */
+#gains {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 3;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#gains div {
+  color: var(--gold);
+  font: italic 1000 clamp(13px, 1.25vw, 20px) / 1.05 Arial;
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  animation: gain 1.2s ease-out both;
+}
+#gains b {
+  margin-right: 0.3em;
+  font-size: 1.6em;
+}
+#gains .loss {
+  color: #ff7657;
+}
+body.end #gains {
+  display: none;
+}
+body:has(#paused[open]) #gains div {
+  animation-play-state: paused;
+}
+@keyframes gain {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.8);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  22%,
+  65% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+@media (pointer: coarse), (max-width: 800px) {
+  #gains {
+    top: 38%;
+  }
+  #gains div {
+    font-size: 11px;
+    -webkit-text-stroke-width: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gains div {
+    animation-name: gainFade;
+  }
+  @keyframes gainFade {
+    65% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
   }
 }
 /* iOS cannot lock a web page to landscape, so cover it while upright. */

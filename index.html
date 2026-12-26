@@ -34,6 +34,7 @@
     </aside>
     <div id="flash"></div>
     <div id="impact"></div>
+    <div id="gains" aria-hidden="true"></div>
     <div id="grade"></div>
     <div id="notice"></div>
     <div id="damage" hidden></div>
@@ -64,13 +65,15 @@
           id="assist"
           title="Steering assist: the kart follows bends partly by itself"
         ></button>
+        <button class="points" title="Points in the middle of the screen (P)"></button>
       </div>
       <button id="start" disabled>LOADING…</button>
       <button id="garage">⚙ Kart Setup</button>
       <button class="sound" title="Sound (M)"></button>
       <p>
         <kbd>←</kbd> <kbd>→</kbd> Steer　<kbd>SPACE</kbd> Brake　<kbd>R</kbd>
-        Retry　<kbd>C</kbd> Camera　<kbd>M</kbd> Sound
+        Retry　<kbd>C</kbd> Camera　<kbd>M</kbd> Sound　<kbd>P</kbd>
+        Points
       </p>
       <div id="steerNote" aria-live="polite"></div>
       <small>Line up before the ramp. Straighten the wheels for landing.</small>
@@ -94,6 +97,7 @@
       <button id="resume">RESUME ▶</button>
       <button id="restart">↻ RESTART</button>
       <button class="sound"></button>
+      <button class="points"></button>
     </dialog>
     <div id="rotate"><b>⟳</b>Turn your phone sideways to play</div>
     <button id="reset" aria-label="Retry">↻</button>

@@ -161,6 +161,57 @@ assistButton.onclick = () => {
   assistButton.blur();
 };
 paintAssist();
+// Points appear in the middle of the screen, or only at the right when off.
+const pointsKey = "boxcart.points.v1";
+const pointsButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("button.points"),
+);
+const gains = $("#gains");
+let showPoints = true;
+try {
+  showPoints = localStorage.getItem(pointsKey) !== "off";
+} catch {}
+function paintPoints() {
+  for (const button of pointsButtons) {
+    button.textContent = showPoints ? "POINTS ON" : "POINTS OFF";
+    button.setAttribute("aria-pressed", String(showPoints));
+  }
+}
+function togglePoints() {
+  showPoints = !showPoints;
+  gains.replaceChildren();
+  try {
+    localStorage.setItem(pointsKey, showPoints ? "on" : "off");
+  } catch {}
+  paintPoints();
+}
+for (const button of pointsButtons)
+  button.onclick = () => {
+    togglePoints();
+    button.blur();
+  };
+paintPoints();
+function showGain(label: string, points: number) {
+  if (!showPoints) return;
+  const name = say(label);
+  // Repeated hits add up in one line instead of filling the screen.
+  const same = Array.from(gains.children).find(
+    (line) => line.lastElementChild!.textContent === name,
+  ) as HTMLElement | undefined;
+  const sum = points + Number(same?.dataset.points ?? 0);
+  same?.remove();
+  const line = document.createElement("div"),
+    amount = document.createElement("b"),
+    text = document.createElement("span");
+  line.dataset.points = String(sum);
+  line.classList.toggle("loss", sum < 0);
+  amount.textContent = (sum < 0 ? "−" : "+") + Math.abs(sum);
+  text.textContent = name;
+  line.append(amount, text);
+  line.onanimationend = () => line.remove();
+  gains.append(line);
+  while (gains.children.length > 3) gains.firstElementChild!.remove();
+}
 let spec = loadSpec();
 fitCart(spec);
 let race = new Race(spec),
@@ -286,6 +337,8 @@ function start() {
   grid();
   cardboard.reset(race, cpu);
   race.wheelLost = (i) => shedWheel(i, race, playerView);
+  gains.replaceChildren();
+  race.scored = showGain;
   playing = true;
   until = 0;
   race.event = (text, count) => {
@@ -382,6 +435,9 @@ function finish() {
     scores.some((r) => r.debrisPoints)
       ? row("Debris hits", (r) => r.debrisPoints, "detail")
       : "",
+    scores.some((r) => r.smashPoints)
+      ? row("Smashes", (r) => r.smashPoints, "detail")
+      : "",
     row("Damage", (r) => r.damagePoints, "detail"),
     row("Wheels lost", (r) => r.wheelPoints, "detail"),
     bonus("Total destruction", "destructionPoints"),
@@ -449,6 +505,10 @@ window.onkeydown = (e) => {
   }
   if (e.code === "KeyM" && !e.repeat) {
     toggleSound();
+    return;
+  }
+  if (e.code === "KeyP" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    togglePoints();
     return;
   }
   if (
@@ -894,7 +954,7 @@ function draw(dt: number) {
   const cheering = playing && !race.result && time - race.cheerAt < 1.75;
   $("#crowd").textContent =
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
-  $("#cheer").textContent = cheering ? say(race.cheerText) : "";
+  $("#cheer").textContent = cheering && !showPoints ? say(race.cheerText) : "";
   $("#crowd").classList.toggle("hot", cheering);
   if (playing && race.result?.finished) {
     $("#notice").textContent = "FINISH   " + format(time);

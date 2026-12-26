@@ -306,6 +306,9 @@ export function dynamics(p: Spec) {
 }
 // A second loop pays more, because failing it wrecks the kart.
 const loopPoints = [500, 1000];
+// A wall blocks the whole road, so everybody gets these points. A single crate
+// usually costs 0.1 to 0.2 s, or 15 to 30 time points, so it pays slightly.
+const smashPoints = { wall: 100, box: 50 };
 // Sliding tires waste some of the speed spent on going round the pipe. The
 // standard kart gets round once from about 140 km/h, and twice from about
 // 155 km/h if it turns in right at the entrance. climbSpeed, in m/s, is where
@@ -327,6 +330,9 @@ export class Race {
   distancePoints = 0;
   stuntPoints = 0;
   debrisPoints = 0;
+  smashPoints = 0;
+  // A kart can strike two columns of a wall at once. Each wall pays only once.
+  private smashed = new Set<number>();
   rolls = 0;
   get damagePoints() {
     return Math.round((100 - this.body) * 10);
@@ -339,6 +345,7 @@ export class Race {
       this.distancePoints +
       this.stuntPoints +
       this.debrisPoints +
+      this.smashPoints +
       this.damagePoints +
       this.wheelPoints
     );
@@ -348,7 +355,9 @@ export class Race {
   private cheer(label: string, points: number) {
     this.cheerAt = this.time;
     this.cheerText = label + " +" + points;
+    this.scored(label, points);
   }
+  scored = (_label: string, _points: number) => {};
   result: ReturnType<Race["score"]> | null = null;
   coastTime = 0;
   impactTime = -1;
@@ -375,6 +384,7 @@ export class Race {
       distancePoints: this.distancePoints,
       stuntPoints: this.stuntPoints,
       debrisPoints: this.debrisPoints,
+      smashPoints: this.smashPoints,
       damagePoints: this.damagePoints,
       wheelPoints: this.wheelPoints,
       destructionPoints,
@@ -526,6 +536,7 @@ export class Race {
       this.stuntPoints -= loopPoints[0];
       this.cheerAt = this.time;
       this.cheerText = "LOOP LOST -" + loopPoints[0];
+      this.scored("LOOP LOST", -loopPoints[0]);
     }
     // Too far over to land on the wheels.
     if (Math.abs(off) > 2) {
@@ -1317,6 +1328,12 @@ export class Race {
           return;
         }
         const wall = isWall(s);
+        if (!this.smashed.has(s)) {
+          this.smashed.add(s);
+          const points = wall ? smashPoints.wall : smashPoints.box;
+          this.smashPoints += points;
+          this.cheer(wall ? "WALL SMASH" : "BOX BLAST", points);
+        }
         this.v *= 1 - (wall ? 0.018 : 0.11) * Math.sqrt(this.tuning.massRatio);
         this.vx -= offset * (wall ? 0.24 : 1.35);
         this.yawRate -= offset * this.tuning.yaw * (wall ? 0.08 : 0.32);
