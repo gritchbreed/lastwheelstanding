@@ -324,8 +324,18 @@ const secondLap = { cost: 2, speed: 1.3 };
 // Low and wide karts need more.
 const roofSpeed = 37;
 const rollSpeed = 39.5;
-export const cushionAt = length + 32;
+// Far enough for a kart with working brakes to stop before the cushion.
+export const cushionAt = length + 60;
+const runoutTime = 5;
+// Faster than this (m/s), the cushion takes the rest of the kart apart.
+const wreckSpeed = 15;
+// A bare frame scraping along the road. Gravity still wins on steep slopes.
+// Once slow it digs in, or it would creep down some hills for a long time.
+const frameFriction = (v: number) => 0.6 + 0.35 * Math.max(0, 1 - v / 6);
 const restitution = 0.36;
+// With the tire gone the stub axle scrapes the road lower down, as a share of
+// the tire radius.
+const frameDrop = 0.65;
 export class Race {
   distancePoints = 0;
   stuntPoints = 0;
@@ -362,24 +372,33 @@ export class Race {
   coastTime = 0;
   impactTime = -1;
   impactSpeed = 0;
+  // Time after the line at which the kart stopped or reached the cushion.
+  restAt = -1;
   stopped = false;
+  // Nothing more will happen to this kart.
+  get over() {
+    return this.stopped || this.gameOver;
+  }
   private score() {
-    const finished = !this.gameOver;
+    const finished = this.s >= length;
+    // Sliding on after the last wheel must not cost a retired kart any points.
+    const time = finished ? this.time : this.lastWheelAt;
     const progress = Math.min(
       1,
       Math.max(0, (this.s - startLine) / fullLength),
     );
     const timePoints =
-      this.time > 0 ? Math.round((1_000_000 * progress ** 2) / this.time) : 0;
-    const destructionPoints = finished ? 0 : 1000;
+      time > 0 ? Math.round((1_000_000 * progress ** 2) / time) : 0;
     const lastWheelPoints = finished && this.wheelCount === 1 ? 2000 : 0;
+    const slidePoints = finished && !this.wheelCount ? 2500 : 0;
     const finishPoints = finished ? 1500 : 0;
-    const crowd =
-      this.crowd + destructionPoints + lastWheelPoints + finishPoints;
+    const crowd = this.crowd + lastWheelPoints + slidePoints + finishPoints;
     return Object.freeze({
       finished,
       progress,
-      time: this.time,
+      time,
+      // The cushion may still wreck the kart, but only for show.
+      body: this.body,
       timePoints,
       distancePoints: this.distancePoints,
       stuntPoints: this.stuntPoints,
@@ -387,43 +406,99 @@ export class Race {
       smashPoints: this.smashPoints,
       damagePoints: this.damagePoints,
       wheelPoints: this.wheelPoints,
-      destructionPoints,
       lastWheelPoints,
+      slidePoints,
       finishPoints,
       crowd,
       total: timePoints + crowd,
     });
   }
-  // Runout is a separate phase. No input, wear or scoring beyond the stripe.
-  coast(dt: number) {
+  private applyBrakes(dt: number) {
+    this.brake = Math.max(
+      0,
+      this.brake -
+        // Stopping a heavier kart puts more energy into the brakes.
+        dt *
+          this.tuning.wear *
+          Math.min(1, this.v / 2) *
+          (1.8 + 0.0058 * this.v ** 2),
+    );
+    this.v = Math.max(
+      0,
+      this.v -
+        dt *
+          this.tuning.brake *
+          (this.brake > 40 ? 19 : 13 + this.brake * 0.15),
+    );
+  }
+  // Height of the frame once the kart has settled on what is left of it.
+  private rest = 0;
+  // Runout is a separate phase. The driver still steers and brakes, but nothing
+  // beyond the stripe changes the score.
+  coast(dt: number, steer = 0, braking = false) {
     if (!this.result?.finished || this.stopped) return;
+    if (!this.coastTime) this.rest = Math.min(0, this.y);
     this.coastTime += dt;
     this.suspension(dt, true);
+    const rolls = this.wheelCount > 0,
+      down = this.y <= this.rest && !this.roll;
+    if (!rolls) steer = 0;
+    if (this.restAt < 0) {
+      this.steering += (steer - this.steering) * (1 - Math.exp(-14 * dt));
+      if (down)
+        this.vx +=
+          dt *
+          (this.steering * this.tuning.steer * Math.min(24, this.v * 2.8) -
+            3.7 * this.vx);
+    } else {
+      this.steering *= Math.exp(-dt * 6);
+      this.vx *= Math.exp(-dt * 6);
+    }
     this.x += this.vx * dt;
-    this.vx += (-6 * this.x - 5 * this.vx) * dt;
-    this.x = Math.min(6, Math.max(-6, this.x));
+    const side = this.tuning.edge - 0.01;
+    if (Math.abs(this.x) > side) {
+      this.x = Math.sign(this.x) * side;
+      this.vx *= -restitution;
+    }
     this.roll =
       Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
-    this.steering *= Math.exp(-dt * 6);
     this.leanIntoTurn(dt, 0);
     // A kart that crosses the line in the air drops back to the road.
-    this.vy = this.y > 0 ? Math.min(0, this.vy) - 20 * dt : 0;
-    this.y = Math.max(0, this.y + this.vy * dt);
+    this.vy = this.y > this.rest ? Math.min(0, this.vy) - 20 * dt : 0;
+    this.y = Math.max(this.rest, this.y + this.vy * dt);
     const limit = cushionAt - this.spec.length / 2;
     if (this.impactTime < 0) {
-      this.v = Math.max(0, this.v - 6 * dt);
+      const slope = grade(this.s);
+      if (rolls) this.v = Math.max(0, this.v - 1.5 * dt);
+      else if (down)
+        this.v = Math.max(
+          0,
+          this.v +
+            (dt * (21.64 * slope - 20 * frameFriction(this.v))) /
+              Math.hypot(1, slope),
+        );
+      if (rolls && down && braking && this.brake > 0) this.applyBrakes(dt);
       this.s += this.v * dt;
-      this.spin += (this.v * dt) / this.tuning.radius;
+      if (rolls) this.spin += (this.v * dt) / this.tuning.radius;
       if (this.s >= limit) {
-        this.impactTime = this.coastTime;
+        this.impactTime = this.restAt = this.coastTime;
         this.impactSpeed = this.v;
         this.pitchRate = -this.v * 0.15;
         this.shock = -this.v * 0.11;
         this.v = 0;
-        this.event("POOF!", 0);
-      } else if (!this.v || this.coastTime > 3.6) {
-        this.v = 0;
-        this.stopped = true;
+        if (this.impactSpeed >= wreckSpeed) this.fallApart();
+        else this.event("POOF!", 0);
+      } else {
+        if (!this.v && this.restAt < 0) this.restAt = this.coastTime;
+        // Leave a moment to see where the kart came to rest.
+        if (
+          (this.restAt >= 0 && this.coastTime - this.restAt > 0.8) ||
+          this.coastTime >= runoutTime
+        ) {
+          this.v = 0;
+          if (this.restAt < 0) this.restAt = this.coastTime;
+          this.stopped = true;
+        }
       }
     }
     if (this.impactTime >= 0) {
@@ -433,11 +508,24 @@ export class Race {
         Math.min(1.15, this.impactSpeed * 0.045) *
           Math.sin(t * 12) *
           Math.exp(-4 * t);
-      if (t >= 1) {
+      if (t >= 1.3) {
         this.s = limit;
         this.stopped = true;
       }
     }
+  }
+  // The score is already fixed, so this is only for show.
+  private fallApart() {
+    this.body = 0;
+    this.wheels.forEach((w, i) => {
+      if (!w.attached) return;
+      w.attached = false;
+      this.wheelCount--;
+      this.wheelLost(i);
+    });
+    this.rest = -frameDrop * this.tuning.radius;
+    this.tilt = this.incline = 0;
+    this.event("TOTAL WRECK!", 0);
   }
   private lastRollS = -Infinity;
 
@@ -676,8 +764,9 @@ export class Race {
   private lifted = 0;
   private liftedSide = 0;
   wheelCount = 4;
+  // A kart without wheels slides on, and may still reach the finish.
   get gameOver() {
-    return this.wheelCount === 0;
+    return !!this.result && !this.result.finished;
   }
   wheelLost = (_i: number) => {};
   lastWheelAt = -10;
@@ -693,7 +782,7 @@ export class Race {
     this.lastEnergy = energy;
     const amount = (Math.max(0, energy - absorption) * transfer) / 280;
     this.lastDamage = 0;
-    if (amount <= 0 || this.gameOver) return;
+    if (amount <= 0 || !this.wheelCount) return;
     const before = this.body;
     this.body = Math.max(0, before - (amount * 100) / this.spec.durability);
     this.lastDamage = before - this.body;
@@ -715,8 +804,7 @@ export class Race {
       this.pull = w.side;
       this.vx += w.side * 3;
       this.yawRate += w.side * 2.4;
-      if (this.gameOver) this.result = this.score();
-      else this.cheer("WHEEL LOST", 300);
+      this.cheer("WHEEL LOST", 300);
       this.wheelLost(index);
       this.shock = -3;
     }
@@ -778,8 +866,7 @@ export class Race {
       // Do not teleport a low wheel onto the tall vertical side of a ramp.
       w.ramp = overlap > 0 && (w.ramp || rise < base + 0.23);
       w.h = w.ramp ? rise * overlap : ground(station);
-      // With the tire gone the stub axle scrapes the road lower down.
-      w.gap = base - w.h + (w.attached ? 0 : this.tuning.radius * 0.65);
+      w.gap = base - w.h + (w.attached ? 0 : this.tuning.radius * frameDrop);
       w.normal = w.ramp ? 0.245 * this.v * overlap : 0;
       deepest = Math.max(deepest, -w.gap);
     }
@@ -1114,6 +1201,12 @@ export class Race {
   }
   step(dt: number, steer: number, braking: boolean) {
     if (this.gameOver || this.s >= length) return;
+    // Without wheels there is nothing left to steer or brake with.
+    const sliding = !this.wheelCount;
+    if (sliding) {
+      steer = 0;
+      braking = false;
+    }
     this.time += dt;
     this.cool -= dt;
     const rolling = this.roll !== 0;
@@ -1135,7 +1228,9 @@ export class Race {
     const slope = grade(this.s) - rate((s) => rise(s, this.x), this.s);
     // Keep a little assisted roll if the kart stalls on the uphill.
     const gravity = (21.64 * slope) / Math.hypot(1, slope);
-    const drive = Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
+    const drive = sliding
+      ? gravity
+      : Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
 
     const shoulder = this.offRoad;
     if (!(braking && down && this.brake > 0 && this.v === 0))
@@ -1146,23 +1241,17 @@ export class Race {
           (down && this.v > 0 ? this.tuning.rolling : 0) -
           (this.roof && this.grounded ? Math.min(7, this.v * 0.6) : 0) -
           (shoulder && down ? 0.32 * this.v : 0));
+    if (sliding) {
+      if (this.grounded)
+        this.v -= (dt * 20 * frameFriction(this.v)) / Math.hypot(1, slope);
+      this.v = Math.max(0, this.v);
+      if (!this.v && this.grounded && !this.roll) {
+        this.result = this.score();
+        return;
+      }
+    }
     if (braking && down && this.brake > 0 && this.v > 0) {
-      this.brake = Math.max(
-        0,
-        this.brake -
-          // Stopping a heavier kart puts more energy into the brakes.
-          dt *
-            this.tuning.wear *
-            Math.min(1, this.v / 2) *
-            (1.8 + 0.0058 * this.v ** 2),
-      );
-      this.v = Math.max(
-        0,
-        this.v -
-          dt *
-            this.tuning.brake *
-            (this.brake > 40 ? 19 : 13 + this.brake * 0.15),
-      );
+      this.applyBrakes(dt);
       if (!this.brake) this.event("BRAKES GONE! Use the shoulder", 4);
     }
     const curve =
@@ -1199,7 +1288,8 @@ export class Race {
         Math.max(0, hold) *
         // Straight wheels grip better, so letting go after a loop is safe.
         (1 + piped * (Math.abs(this.steering) < 0.3 ? 2 : 0)) *
-        (1 - 0.72 * this.recovery)
+        (1 - 0.72 * this.recovery) *
+        (sliding ? 0.2 : 1)
       : this.roof && this.grounded
         ? 5
         : 0;
@@ -1207,14 +1297,15 @@ export class Race {
       Number(this.wheels[0].attached) + Number(this.wheels[1].attached);
     // Easier than a real wreck, so the last wheel can still avoid a ramp.
     const control = this.roof ? 0 : this.body ? 1 : 0.55 + 0.1 * fronts;
-    const wobble = this.body
-      ? 0
-      : // Holding the wheel steadies a wreck. Letting go makes it wander.
-        (1 - 0.7 * Math.abs(this.steering)) *
-        Math.min(1, this.v / 14) *
-        (this.pull * 6 +
-          Math.sin(this.s * 0.22) * 13 +
-          Math.sin(this.s * 0.54) * 6);
+    const wobble =
+      this.body || sliding
+        ? 0
+        : // Holding the wheel steadies a wreck. Letting go makes it wander.
+          (1 - 0.7 * Math.abs(this.steering)) *
+          Math.min(1, this.v / 14) *
+          (this.pull * 6 +
+            Math.sin(this.s * 0.22) * 13 +
+            Math.sin(this.s * 0.54) * 6);
     // Without the assist, only the slope of a bank turns the kart by itself.
     const follow =
       0.65 * (this.assist ? 1 : Math.min(1, Math.abs(tilted) / 0.3));

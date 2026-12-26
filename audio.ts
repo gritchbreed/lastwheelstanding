@@ -164,7 +164,7 @@ export function updateSound(race: Race, playing: boolean, braking: boolean) {
   const rubbing =
     moving &&
     braking &&
-    !race.result &&
+    race.wheelCount > 0 &&
     race.brake > 0 &&
     race.grounded &&
     race.v > 1;

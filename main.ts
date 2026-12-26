@@ -279,11 +279,13 @@ function shedWheel(index: number, race: Race, view: typeof playerView) {
       burst(race, false, "", 0.6, false, view.cart.position);
     return;
   }
+  // The cushion takes them all at once, with one effect for the whole kart.
+  if (race.result) return;
   wheelSound();
   burst(
     race,
     false,
-    race.gameOver
+    race.wheelCount === 0
       ? "LAST WHEEL!"
       : race.wheelCount === 3
         ? "FRAME BREAK!"
@@ -347,6 +349,12 @@ function start() {
     if (text === "POOF!") {
       burst(race, true, "POOF!", 0.7);
       boxSound(0.7);
+      return;
+    }
+    if (text === "TOTAL WRECK!") {
+      burst(race, false, text, 1, true);
+      wheelSound();
+      crashSound(1);
       return;
     }
     const power = severity(race);
@@ -416,7 +424,7 @@ function finish() {
     "</div>";
   const bonus = (
     label: string,
-    key: "destructionPoints" | "lastWheelPoints" | "finishPoints",
+    key: "lastWheelPoints" | "slidePoints" | "finishPoints",
   ) =>
     scores.some((r) => r[key]) ? row(label, (r) => r[key], "detail bonus") : "";
   $("#result").innerHTML = [
@@ -440,14 +448,14 @@ function finish() {
       : "",
     row("Damage", (r) => r.damagePoints, "detail"),
     row("Wheels lost", (r) => r.wheelPoints, "detail"),
-    bonus("Total destruction", "destructionPoints"),
     bonus("Last wheel standing", "lastWheelPoints"),
+    bonus("No-wheel finish", "slidePoints"),
     bonus("Finish bonus", "finishPoints"),
     row("TOTAL", (r) => r.total, "grand"),
     '<div class="breakdown">Best jump ' +
       race.bestJump.toFixed(1) +
       " m · Body " +
-      Math.ceil(race.body) +
+      Math.ceil(race.result!.body) +
       "% · " +
       Math.floor(Math.min(length, race.s) - startLine) +
       " m</div>",
@@ -483,7 +491,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const views = ["chase", "high", "driver"] as const;
 let viewIndex = 0;
 function switchCamera() {
-  if (!playing || paused.open || race.result) return;
+  if (!playing || paused.open || race.over) return;
   viewIndex = (viewIndex + 1) % views.length;
   viewTrail = 0;
 }
@@ -536,7 +544,7 @@ window.onkeyup = (e) => {
   keys.delete(e.code);
 };
 const paused = document.querySelector<HTMLDialogElement>("#paused")!;
-const steering = setupSteering(() => playing && !paused.open && !race.result);
+const steering = setupSteering(() => playing && !paused.open && !race.over);
 const soundButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>("button.sound"),
 );
@@ -581,7 +589,7 @@ function clearInputs() {
 }
 function pauseRace() {
   clearInputs();
-  if (!playing || race.result || paused.open) return;
+  if (!playing || race.over || paused.open) return;
   paused.showModal();
   pauseSound();
 }
@@ -616,7 +624,7 @@ matchMedia("(orientation: landscape)").addEventListener("change", () => {
 controls.forEach((btn, index) => {
   btn.oncontextmenu = (e) => e.preventDefault();
   btn.onpointerdown = (e) => {
-    if (!playing || paused.open || race.result) return;
+    if (!playing || paused.open || race.over) return;
     e.preventDefault();
     btn.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, index);
@@ -660,7 +668,6 @@ function draw(dt: number) {
   const show =
     !!cpu &&
     !cpu.gameOver &&
-    !cpu.stopped &&
     (cpu.s - s > -1.5 ||
       (Math.abs(cpu.x + offset(cpu.s, cpu.route) - x - offset(s, race.route)) >
         2.1 &&
@@ -696,7 +703,9 @@ function draw(dt: number) {
       -s + 1 + t * 4,
     );
   });
-  const view = playing && !race.result ? views[viewIndex] : "chase";
+  // The driver keeps the view after the line until the kart comes to rest.
+  const resting = !!race.result?.finished && race.restAt >= 0;
+  const view = playing && !resting ? views[viewIndex] : "chase";
   const high = view === "high";
   const intro = high ? 0 : Math.max(0, 1 - time / 2);
   const speed = Math.min(1, v / 35);
@@ -800,10 +809,10 @@ function draw(dt: number) {
     camera.rotateX(-0.17);
   }
   cushion.scale.z = 1;
-  if (race.result?.finished) {
-    // Track from an open front quarter, then swing alongside the impact.
-    const t = race.coastTime;
-    const hit = race.impactTime >= 0 ? t - race.impactTime : -1;
+  if (resting) {
+    // Start at an open front quarter, then swing alongside the kart.
+    const t = race.coastTime - race.restAt + 0.7;
+    const hit = race.impactTime >= 0 ? race.coastTime - race.impactTime : -1;
     const angle = Math.min(1.93, 0.68 + t * 0.69);
     const rad = camera.aspect < 0.85 ? 7 : 6.25;
     const lateral = Math.sin(angle) * rad * finishSide;
@@ -956,20 +965,27 @@ function draw(dt: number) {
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
   $("#cheer").textContent = cheering && !showPoints ? say(race.cheerText) : "";
   $("#crowd").classList.toggle("hot", cheering);
-  if (playing && race.result?.finished) {
-    $("#notice").textContent = "FINISH   " + format(time);
+  if (playing && !race.result && !race.wheelCount) {
+    $("#notice").textContent =
+      "SLIDING!　" + Math.ceil(length - s) + " m TO GO";
     $("#notice").classList.remove("urgent");
+  }
+  if (playing && race.result?.finished) {
+    const stoppable = !resting && race.wheelCount > 0 && brake > 0;
+    $("#notice").textContent =
+      "FINISH   " + format(time) + (stoppable ? "　BRAKE!" : "");
+    $("#notice").classList.toggle("urgent", stoppable);
     damage.hidden = true;
   }
-  if (playing && (race.stopped || race.gameOver) && cpu && !cpu.result) {
+  if (playing && race.over && cpu && !cpu.result) {
     $("#notice").textContent =
       "CPU RUN  ▶▶  " +
       Math.floor(((cpu.s - startLine) / fullLength) * 100) +
       "%";
     $("#notice").classList.remove("urgent");
   }
-  document.body.classList.toggle("coasting", playing && !!race.result);
-  if (playing && dt && !race.gameOver && !race.stopped) rush(race, dt);
+  document.body.classList.toggle("coasting", playing && race.over);
+  if (playing && dt && !race.over) rush(race, dt);
   updateSound(race, playing, held("Space"));
   updateFx(dt);
   if (playing) crowd.update(dt, [race, cpu ?? null]);
@@ -999,10 +1015,16 @@ function loop(now: number) {
     const steer = digital || steering.value();
     const braking = held("Space");
     while (acc >= 1 / 120) {
-      if (race.result) race.coast(1 / 120);
+      if (race.result) race.coast(1 / 120, steer, braking);
       else race.step(1 / 120, steer, braking);
       if (cpu) {
-        if (cpu.result) cpu.coast(1 / 120);
+        // It pulls over to its own side and stops, if it still can.
+        if (cpu.result)
+          cpu.coast(
+            1 / 120,
+            Math.max(-1, Math.min(1, ((cpu.x < 0 ? -3.5 : 3.5) - cpu.x) * 0.5)),
+            true,
+          );
         else driveCPU(cpu, race, difficulty);
         bump(race, cpu);
       }
@@ -1012,7 +1034,7 @@ function loop(now: number) {
       }
       acc -= 1 / 120;
     }
-    if (race.stopped || race.gameOver) {
+    if (race.over) {
       // Fast-forward in short batches so debris still affects the opponent
       // without blocking input or rendering after an early retirement.
       const deadline = performance.now() + 14;

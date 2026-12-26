@@ -335,11 +335,17 @@ for (const dir of [1, -1, 1, -1]) {
   broken.collide(16000, dir, "wall");
   // Walls slow a wreck, but less than an intact kart.
   assert.ok(broken.v < speed && broken.v > speed * 0.5);
-  assert.equal(broken.gameOver, lost.length === 4);
-  if (!broken.gameOver)
+  // Losing the last wheel does not end the race by itself.
+  assert.equal(broken.result, null);
+  if (lost.length < 4)
     for (let i = 0; i < 85; i++) broken.step(1 / 120, 0, false);
 }
 assert.equal(new Set(lost).size, 4);
+const lastWheel = { s: broken.s, time: broken.time };
+while (!broken.result && broken.time < 200) broken.step(1 / 120, 0, false);
+assert.ok(broken.gameOver && broken.s > lastWheel.s + 5);
+// The time counts to the last wheel, the distance to the end of the slide.
+assert.equal(broken.result.time, lastWheel.time);
 const frozen = broken.s;
 broken.step(1 / 120, 1, false);
 assert.equal(broken.s, frozen);
@@ -368,9 +374,8 @@ console.log(
 
 assert.equal(broken.result.finished, false);
 assert.equal(broken.result.wheelPoints, 1200);
-assert.equal(broken.result.destructionPoints, 1000);
-assert.equal(broken.result.finishPoints, 0);
-assert.equal(broken.result.lastWheelPoints, 0);
+for (const key of ["finishPoints", "lastWheelPoints", "slidePoints"])
+  assert.equal(broken.result[key], 0);
 broken.coast(1 / 120);
 assert.equal(broken.s, frozen);
 for (const dir of [-1, 1]) {
@@ -414,12 +419,69 @@ for (const speed of [5, 32]) {
   r.step(1 / 120, 0, false);
   assert.equal(r.result.total, 12600);
   const score = r.result;
-  for (let i = 0; i < 500; i++) r.coast(1 / 120);
+  for (let i = 0; i < 850; i++) r.coast(1 / 120);
   assert.ok(r.stopped && r.s > length);
   assert.equal(r.impactTime >= 0, speed === 32);
   assert.equal(r.result, score);
   assert.equal(r.time, score.time);
 }
+// Beyond the line, good brakes stop the kart before the cushion. Without them
+// it hits the cushion and falls apart, which leaves the score alone.
+for (const kmh of [115, 150])
+  for (const [brake, braking] of [
+    [60, true],
+    [60, false],
+    [0, true],
+  ]) {
+    const r = new Race();
+    r.s = length - 0.01;
+    r.time = 80;
+    r.brake = brake;
+    r.v = kmh / 3.6;
+    r.step(1 / 120, 0, false);
+    const score = r.result,
+      total = score.total,
+      lost = [];
+    r.wheelLost = (i) => lost.push(i);
+    let t = 0;
+    while (!r.stopped && t < 10) {
+      r.coast(1 / 120, 1, braking);
+      t += 1 / 120;
+    }
+    const stops = brake > 0 && braking;
+    assert.ok(t < 5.1);
+    assert.equal(r.impactTime < 0, stops);
+    assert.equal(lost.length, stops ? 0 : 4);
+    assert.equal(r.wheelCount, stops ? 4 : 0);
+    assert.ok(r.x > 0.5, "The driver can still steer");
+    assert.equal(r.result, score);
+    assert.equal(r.result.total, total);
+    assert.equal(r.result.body, 100);
+    assert.equal(r.gameOver, false);
+  }
+// A kart on its bare frame ignores the driver, and may slide over the line.
+function slide(distance, steer, braking) {
+  const r = new Race();
+  r.s = length - distance;
+  r.time = 80;
+  r.v = 25;
+  r.body = 0;
+  r.wheelCount = 0;
+  r.lastWheelAt = 80;
+  for (const w of r.wheels) w.attached = false;
+  for (let i = 0; i < 6000 && !r.result; i++) r.step(1 / 120, steer, braking);
+  assert.ok(r.result);
+  return r;
+}
+for (const distance of [15, 200]) {
+  const free = slide(distance, 0, false),
+    driven = slide(distance, 1, true);
+  assert.deepEqual([free.s, free.x, free.v], [driven.s, driven.x, driven.v]);
+  assert.equal(free.result.finished, distance === 15);
+  assert.equal(free.gameOver, distance !== 15);
+  assert.equal(free.result.slidePoints, distance === 15 ? 2500 : 0);
+}
+console.log("Slide without wheels and run-out passed");
 console.log("Driver lean, steady jumps, damage and finish scoring passed");
 
 {
@@ -488,6 +550,8 @@ function dnf(progress, time) {
   r.distancePoints = 850;
   r.stuntPoints = 1050;
   r.collide(16000, 1, "wall");
+  // Let it finish rolling and sliding.
+  for (let i = 0; i < 2400 && !r.result; i++) r.step(1 / 120, 0, false);
   return r;
 }
 function complete(wheels) {
@@ -505,7 +569,8 @@ function complete(wheels) {
 const wreck = dnf(0.95, 70),
   finisher = complete(4),
   survivor = complete(1);
-assert.equal(wreck.result.total, 17993);
+// The last hit also rolls the kart, for 350 points.
+assert.equal(wreck.result.total, 17343);
 assert.equal(finisher.result.total, 15070);
 assert.equal(verdict(wreck, finisher), "YOU WIN");
 assert.equal(verdict(dnf(0.5, 40), finisher), "CPU WINS");
@@ -513,6 +578,15 @@ assert.equal(verdict(dnf(0.5, 40), dnf(0.6, 65)), "YOU WIN");
 assert.equal(survivor.result.wheelPoints, 900);
 assert.equal(survivor.result.lastWheelPoints, 2000);
 assert.equal(survivor.result.finishPoints, 1500);
-assert.equal(survivor.result.destructionPoints, 0);
 assert.equal(survivor.result.total, 18570);
+// At the same pace, the closer to losing everything, the better, as long as
+// the kart gets there.
+const order = [
+  complete(0),
+  survivor,
+  complete(2),
+  complete(3),
+  dnf(0.99, 80 * 0.99),
+].map((r) => r.result.total - r.distancePoints - r.stuntPoints);
+for (let i = 1; i < order.length; i++) assert.ok(order[i] < order[i - 1]);
 console.log("DNF scoring and last-wheel finish passed");

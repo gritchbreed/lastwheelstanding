@@ -69,7 +69,22 @@ try {
   await p.keyboard.press("p");
   assert.equal(await p.locator("#gains div").count(), 0);
   const seen = (await gains()).length;
+  // The bare frame slides on after the last wheel.
+  const left = () =>
+    p.evaluate(() =>
+      parseInt(document.querySelector("#remaining").textContent),
+    );
+  await p.waitForFunction(
+    () => /SLIDING/.test(document.querySelector("#notice").textContent),
+    null,
+    { timeout: 60000, polling: 10 },
+  );
+  assert.equal(await p.innerText("#wheels"), "0 / 4");
+  const from = await left();
+  await p.screenshot({ path: "test-output/slide.jpg" });
   await p.waitForSelector("#result:visible", { timeout: 60000 });
+  assert.ok((await left()) < from);
+  assert.doesNotMatch(await p.innerText("#result"), /Total destruction/);
 
   await p.waitForTimeout(850);
   await p.screenshot({ path: "test-output/over.jpg" });
