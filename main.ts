@@ -28,6 +28,8 @@ import {
   levels,
   type Level,
   bump,
+  updateDraft,
+  standings,
   verdict,
   standard,
   cushionAt,
@@ -410,7 +412,8 @@ function finish() {
     : race.gameOver
       ? "GAME OVER"
       : "FINISH";
-  const scores = cpu ? [race.result!, cpu.result!] : [race.result!];
+  const scores = [standings(race, cpu)];
+  if (cpu) scores.push(standings(cpu, race));
   type Score = (typeof scores)[number];
   const row = (name: string, value: (r: Score) => number | string, kind = "") =>
     '<div class="tally ' +
@@ -424,7 +427,7 @@ function finish() {
     "</div>";
   const bonus = (
     label: string,
-    key: "lastWheelPoints" | "slidePoints" | "finishPoints",
+    key: "lastWheelPoints" | "slidePoints" | "finishPoints" | "placePoints",
   ) =>
     scores.some((r) => r[key]) ? row(label, (r) => r[key], "detail bonus") : "";
   $("#result").innerHTML = [
@@ -451,6 +454,7 @@ function finish() {
     bonus("Last wheel standing", "lastWheelPoints"),
     bonus("No-wheel finish", "slidePoints"),
     bonus("Finish bonus", "finishPoints"),
+    bonus("1st Place Bonus", "placePoints"),
     row("TOTAL", (r) => r.total, "grand"),
     '<div class="breakdown">Best jump ' +
       race.bestJump.toFixed(1) +
@@ -682,10 +686,13 @@ function draw(dt: number) {
     gapLabel.textContent = cpu.gameOver
       ? "CPU DNF · " + cpu.result!.total.toLocaleString("en-US") + " pts"
       : cpu.result
-        ? "CPU · " + cpu.result.total.toLocaleString("en-US") + " pts"
+        ? "CPU · " + standings(cpu, race).total.toLocaleString("en-US") + " pts"
         : Math.abs(d) < 2
           ? "SIDE BY SIDE"
           : (d > 0 ? "CPU LEADS " : "YOU LEAD ") + Math.abs(d) + " m";
+    const drafting = !race.result && !cpu.result && race.draft > 0.01;
+    gapLabel.classList.toggle("drafting", drafting);
+    if (drafting) gapLabel.textContent = "SLIPSTREAM · " + d + " m";
   }
   sun.position.set(px + 16, py + 29, 14 - s);
   sun.target.position.set(px, py, -s);
@@ -1015,6 +1022,7 @@ function loop(now: number) {
     const steer = digital || steering.value();
     const braking = held("Space");
     while (acc >= 1 / 120) {
+      if (cpu) updateDraft(race, cpu);
       if (race.result) race.coast(1 / 120, steer, braking);
       else race.step(1 / 120, steer, braking);
       if (cpu) {
@@ -1039,6 +1047,7 @@ function loop(now: number) {
       // without blocking input or rendering after an early retirement.
       const deadline = performance.now() + 14;
       while (cpu && !cpu.result && performance.now() < deadline) {
+        updateDraft(race, cpu);
         driveCPU(cpu, race, difficulty);
         cardboard.step(race, cpu);
         if (bits.length) clean(1 / 120);

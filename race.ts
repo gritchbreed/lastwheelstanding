@@ -535,6 +535,8 @@ export class Race {
   private lastRollS = -Infinity;
 
   loops = 0;
+  pipePlan?: { direction: number; goal: number };
+  draft = 0;
   // Angle travelled round the pipe since entering it or falling off its wall.
   turned = 0;
   // Lean left over from a fall, which settles onto the surface.
@@ -1242,7 +1244,7 @@ export class Race {
       this.v +=
         dt *
         ((this.roll && this.body > 0 ? 0 : drive) -
-          this.tuning.drag * this.v ** 2 -
+          this.tuning.drag * (1 - 0.15 * this.draft) * this.v ** 2 -
           (down && this.v > 0 ? this.tuning.rolling : 0) -
           (this.roof && this.grounded ? Math.min(7, this.v * 0.6) : 0) -
           (shoulder && down ? 0.32 * this.v : 0));
@@ -1441,6 +1443,29 @@ export class Race {
   }
 }
 
+// Sample both karts before either moves. Measure separation along the surface.
+export function updateDraft(a: Race, b: Race) {
+  a.draft = b.draft = 0;
+  const gap = Math.abs(a.s - b.s);
+  if (gap < 3 || gap >= 18 || a.route !== b.route) return;
+  for (const r of [a, b]) {
+    if (
+      r.result ||
+      !r.grounded ||
+      r.falling ||
+      r.roof ||
+      r.roll ||
+      !r.wheelCount ||
+      r.v < 60 / 3.6
+    )
+      return;
+  }
+  const dx = Math.abs(lateralGap(a, b));
+  if (dx >= 1.5) return;
+  const follower = a.s < b.s ? a : b;
+  follower.draft = ease((18 - gap) / 10) * ease(1 - dx / 1.5);
+}
+
 // CPU uses the same inputs and fixed timestep as a human.
 export const levels = {
   Easy: { limit: 23, lead: 16, gain: 0.42, look: 42, health: 80 },
@@ -1458,6 +1483,49 @@ export function driveCPU(
   const skill = levels[level];
   if (cpu.gameOver || cpu.result) return;
   const s = cpu.s;
+  // Choose once at entry. Releasing the wheel after the target loop lets
+  // tire grip settle the kart without steering back across the ceiling.
+  if (level !== "Easy" && s >= pipe.start + 4 && s < pipe.end) {
+    if (!cpu.pipePlan && s < pipe.start + 5) {
+      const chasing =
+        !player.gameOver && cpu.crowd < (player.result?.crowd ?? player.crowd);
+      const hard = level === "Hard";
+      const speed = cpu.v * 3.6;
+      // Scrap Hill's final straight often sees Hard arrive on just two wheels.
+      const enoughGrip = cpu.body > 0 && cpu.wheelCount >= 3;
+      const attempt =
+        cpu.grounded &&
+        !cpu.roll &&
+        !cpu.roof &&
+        (hard
+          ? enoughGrip
+            ? speed >= 140
+            : cpu.wheelCount >= 2 && speed >= 158
+          : enoughGrip && cpu.body >= 15 && speed >= (chasing ? 140 : 142));
+      const twice = hard && cpu.body >= 55 && speed >= (chasing ? 158 : 162);
+      cpu.pipePlan = {
+        goal: attempt ? (twice ? 2 : 1) : 0,
+        direction:
+          Math.abs(player.s - s) < 10 && !player.result
+            ? cpu.x >= player.x
+              ? 1
+              : -1
+            : -Math.sign(cpu.x) || 1,
+      };
+    }
+    const plan = cpu.pipePlan;
+    if (plan?.goal) {
+      if (
+        cpu.falling ||
+        cpu.roll ||
+        cpu.loops >= plan.goal ||
+        s >= pipe.end - 8
+      )
+        plan.direction = 0;
+      cpu.step(1 / 120, plan.direction, false);
+      return;
+    }
+  }
   const bend = nextBend(s) ?? Infinity;
   const ramp = rampsOn(cpu.route).find((t) => t > s - 10 && t < s + skill.look);
   const close =
@@ -1466,6 +1534,26 @@ export function driveCPU(
     player.route === cpu.route &&
     Math.abs(player.s - s) < 8;
   let target = 1.8 * Math.cos(s / 74);
+  // Follow on clear straights, then move out early enough to pass.
+  const gap = player.s - s;
+  if (
+    level === "Hard" &&
+    !player.result &&
+    player.route === cpu.route &&
+    gap > 0 &&
+    gap < 18 &&
+    bend - s > 60 &&
+    !pipeAt(s) &&
+    !pipeAt(player.s) &&
+    player.grounded &&
+    player.v >= 60 / 3.6 &&
+    cpu.v >= 60 / 3.6
+  ) {
+    target =
+      gap > Math.max(8, 4 + (cpu.v - player.v) * 1.2)
+        ? player.x
+        : player.x + (cpu.x >= player.x ? 3.4 : -3.4);
+  }
   if (close) target = player.x + (cpu.x >= player.x ? 3.4 : -3.4);
   if (ramp) {
     const jump =
@@ -1503,6 +1591,14 @@ export function driveCPU(
   cpu.step(1 / 120, steer, braking);
 }
 
+function lateralGap(a: Race, b: Race) {
+  let dx = b.x + offset(b.s, b.route) - a.x - offset(a.s, a.route);
+  const whole = 2 * Math.PI * pipe.radius;
+  if (pipeAt(a.s) === 1 && pipeAt(b.s) === 1)
+    dx -= whole * Math.round(dx / whole);
+  return dx;
+}
+
 // Resolve the shallow axis of overlap in road coordinates.
 export function bump(a: Race, b: Race) {
   if (
@@ -1515,12 +1611,8 @@ export function bump(a: Race, b: Race) {
     return;
   if (a.falling || b.falling) return;
   // Compare positions on the main road in case only one kart has divided.
-  let dx = b.x + offset(b.s, b.route) - a.x - offset(a.s, a.route);
+  const dx = lateralGap(a, b);
   const ds = b.s - a.s;
-  // Take the short way round a closed pipe.
-  const whole = 2 * Math.PI * pipe.radius;
-  if (pipeAt(a.s) === 1 && pipeAt(b.s) === 1)
-    dx -= whole * Math.round(dx / whole);
   const xOverlap = (a.spec.width + b.spec.width) / 2 - Math.abs(dx);
   const sOverlap = (a.spec.length + b.spec.length) / 2 - Math.abs(ds);
   if (xOverlap <= 0 || sOverlap <= 0) return;
@@ -1557,9 +1649,20 @@ export function bump(a: Race, b: Race) {
   }
 }
 
+// Keep the frozen solo score intact, even when both cross on the same tick.
+export function standings(race: Race, opponent?: Race) {
+  const score = race.result!;
+  const other = opponent?.result;
+  const placePoints =
+    opponent && score.finished && (!other?.finished || score.time < other.time)
+      ? 500
+      : 0;
+  return { ...score, placePoints, total: score.total + placePoints };
+}
+
 export function verdict(player: Race, cpu: Race) {
   if (!player.result || !cpu.result)
     throw new Error("Both races must be scored");
-  const diff = player.result.total - cpu.result.total;
+  const diff = standings(player, cpu).total - standings(cpu, player).total;
   return diff > 0 ? "YOU WIN" : diff < 0 ? "CPU WINS" : "DRAW";
 }

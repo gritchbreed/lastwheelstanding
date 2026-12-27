@@ -217,6 +217,31 @@ async function layout() {
     assert.equal(r.loops, Math.abs(steer));
     assert.ok(r.body > 90);
   }
+  // CPU uses real steering and releases the wheel after its chosen loop count.
+  for (const [level, speed, body, expected, deficit = 0] of [
+    ["Easy", 165, 100, 0],
+    ["Normal", 120, 100, 0],
+    ["Normal", 150, 10, 0],
+    ["Normal", 150, 100, 1],
+    ["Normal", 165, 100, 1],
+    ["Hard", 150, 100, 1],
+    ["Hard", 165, 100, 2],
+    ["Hard", 160, 100, 1],
+    ["Hard", 160, 100, 2, 500],
+  ]) {
+    const r = new Race(),
+      other = new Race();
+    other.s = 0;
+    r.s = pipe.start - 2;
+    r.body = body;
+    other.stuntPoints = deficit;
+    r.v = speed / 3.6;
+    while (r.s < pipe.end && r.time < 20 && !r.result)
+      driveCPU(r, other, level);
+    assert.ok(r.s >= pipe.end);
+    assert.deepEqual([r.body, r.loops], [body, expected], level + " " + speed);
+    assert.equal(r.stuntPoints, [0, 500, 1500][expected]);
+  }
   // Both routes of the fork take about the same time.
   for (const level of Object.keys(m.levels))
     for (const speed of [18, 24, 30, 34]) {

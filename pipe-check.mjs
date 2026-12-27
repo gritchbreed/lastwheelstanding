@@ -6,7 +6,6 @@ import {
   center,
   crossSlope,
   curl,
-  driveCPU,
   length,
   obstacles,
   pipe,
@@ -200,16 +199,6 @@ const pair = (xa, xb) => {
 };
 assert.ok(!pair(-top / 2, top / 2));
 assert.ok(pair(top - 0.5, 0.5 - top));
-// CPU drivers stay low and undamaged.
-for (const level of ["Easy", "Normal", "Hard"]) {
-  const r = new Race(),
-    other = new Race();
-  other.s = 0;
-  r.s = pipe.start - 2;
-  r.v = 40;
-  while (r.s < pipe.end) driveCPU(r, other, level);
-  assert.deepEqual([r.body, r.loops], [100, 0]);
-}
 // Does a loop pay? It costs time but earns 500 points.
 {
   const loop = ride(42, 1),

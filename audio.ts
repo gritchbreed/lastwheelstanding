@@ -159,8 +159,8 @@ export function updateSound(race: Race, playing: boolean, braking: boolean) {
     p.setTargetAtTime(value, t, 0.05);
   set(rolling.gain.gain, speed * 0.5 * contact * rough);
   set(rolling.filter.frequency, 90 + speed * 420 * rough);
-  set(wind.gain.gain, speed ** 2 * 0.16);
-  set(wind.filter.frequency, 500 + speed * 900);
+  set(wind.gain.gain, speed ** 2 * 0.16 * (1 - 0.35 * race.draft));
+  set(wind.filter.frequency, 500 + speed * (900 - 500 * race.draft));
   const rubbing =
     moving &&
     braking &&

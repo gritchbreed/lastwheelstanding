@@ -1144,6 +1144,10 @@ body.end #result {
   margin-top: 7px;
   font-size: 13px;
 }
+#duel.drafting {
+  background: #80f5ff;
+  color: #063957;
+}
 .tally {
   display: grid;
   grid-template-columns: 1.6fr 1fr 1fr;

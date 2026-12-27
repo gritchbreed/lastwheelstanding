@@ -214,21 +214,27 @@ export function burst(
 // Wind streaks beside the road and grit from the tires while driving.
 export function rush(r: Race, dt: number) {
   const speed = Math.min(1, Math.max(0, (r.v - 19) / 14));
-  if (!calm.matches) streaks += dt * speed * 150;
+  if (!calm.matches) streaks += dt * (speed * 150 + r.draft * 60);
   while (streaks >= 1) {
     streaks--;
     const f = next();
-    const s = Math.min(length + 100, r.s + 14 + Math.random() * 26);
+    const drafting = r.draft > 0 && Math.random() < 0.4 * r.draft;
+    const s = Math.min(
+      length + 100,
+      r.s + (drafting ? 3 + Math.random() * 7 : 14 + Math.random() * 26),
+    );
     // Stay outside the lanes so the next bend remains visible.
     const side = Math.random() < 0.5 ? -1 : 1;
     const x =
       center(s, r.route) +
-      side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : extra(s)));
-    f.p.set(x, surface(s, x) + 0.7 + Math.random() * 4.2, -s);
+      (drafting
+        ? r.pose.across + side * (1.6 + Math.random())
+        : side * (5.8 + Math.random() * 3.4 + (r.route ? 0 : extra(s))));
+    f.p.set(x, surface(s, x) + 0.7 + Math.random() * (drafting ? 1 : 4.2), -s);
     f.v.set(-heading(s, r.route), grade(s), 1).multiplyScalar(8 + speed * 10);
     f.size.set(0.045, 0.045, 1.4 + speed * 2.6);
-    f.color.setHex(0xfff8df);
-    f.life = 0.55;
+    f.color.setHex(drafting ? 0x80f5ff : 0xfff8df);
+    f.life = drafting ? 0.24 : 0.55;
     f.gravity = 0;
   }
   const loose = r.offRoad;

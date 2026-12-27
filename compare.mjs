@@ -3,6 +3,8 @@ import {
   Race,
   driveCPU,
   bump,
+  updateDraft,
+  standings,
   verdict,
   standard,
   turns,
@@ -573,6 +575,54 @@ const wreck = dnf(0.95, 70),
 // The last hit also rolls the kart, for 350 points.
 assert.equal(wreck.result.total, 17343);
 assert.equal(finisher.result.total, 15070);
+assert.equal(standings(finisher).total, 15070);
+assert.equal(standings(finisher, wreck).total, 15570);
+assert.equal(standings(wreck, finisher).placePoints, 0);
+assert.equal(standings(finisher, survivor).placePoints, 0);
+const later = complete(4);
+later.result = {
+  ...later.result,
+  time: later.result.time + 0.001,
+  total: 15370,
+};
+assert.equal(standings(later, finisher).placePoints, 0);
+assert.equal(verdict(finisher, later), "YOU WIN");
+assert.equal(verdict(later, finisher), "CPU WINS");
+{
+  const a = new Race(),
+    b = new Race(),
+    solo = new Race();
+  a.v = b.v = solo.v = 30;
+  b.s = a.s + 6;
+  updateDraft(a, b);
+  assert.deepEqual([a.draft, b.draft], [1, 0]);
+  a.step(1 / 120, 0, false);
+  solo.step(1 / 120, 0, false);
+  assert.ok(Math.abs(a.v - solo.v - (0.15 * a.tuning.drag * 900) / 120) < 1e-9);
+  b.s = a.s + 13;
+  updateDraft(b, a);
+  assert.ok(a.draft > 0 && a.draft < 1);
+  for (const change of [
+    { x: 1.6 },
+    { s: a.s + 2 },
+    { s: a.s + 18 },
+    { v: 15 },
+    { route: 1 },
+    { grounded: false },
+    { roll: 1 },
+    { wheelCount: 0 },
+    { result: finisher.result },
+  ]) {
+    const original = { ...b };
+    Object.assign(b, change);
+    updateDraft(a, b);
+    assert.deepEqual([a.draft, b.draft], [0, 0]);
+    Object.assign(b, original);
+  }
+  b.s = a.s - 6;
+  updateDraft(a, b);
+  assert.deepEqual([a.draft, b.draft], [0, 1]);
+}
 assert.equal(verdict(wreck, finisher), "YOU WIN");
 assert.equal(verdict(dnf(0.5, 40), finisher), "CPU WINS");
 assert.equal(verdict(dnf(0.5, 40), dnf(0.6, 65)), "YOU WIN");
