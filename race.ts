@@ -525,6 +525,7 @@ export class Race {
     this.roll =
       Math.sign(this.roll) * Math.max(0, Math.abs(this.roll) - dt * 7);
     this.leanIntoTurn(dt, 0);
+    this.heaveAlong(dt, 0);
     // A kart that crosses the line in the air drops back to the road.
     this.vy = this.y > this.rest ? Math.min(0, this.vy) - 20 * dt : 0;
     this.y = Math.max(this.rest, this.y + this.vy * dt);
@@ -806,6 +807,22 @@ export class Race {
     this.leanRate +=
       dt * (145 * (target - this.driverLean) - 19 * this.leanRate);
     this.driverLean += dt * this.leanRate;
+  }
+  // How hard the driver heaves to keep a slow kart moving, from 0 to 1, and
+  // where in the stroke they are. Only for show: it follows the low-speed help
+  // and gives nothing back.
+  heave = 0;
+  private stroke = 0;
+  private heaveAlong(dt: number, help: number) {
+    const target = Math.min(1, Math.max(0, help / 3));
+    this.heave += (target - this.heave) * (1 - Math.exp(-5 * dt));
+    if (this.heave < 0.01) this.stroke = 0;
+    else this.stroke += dt * 7.5;
+  }
+  // Forward lean in radians: a slow wind-up backwards, then a quick shove.
+  get rocking() {
+    const swing = Math.sin(this.stroke - 0.5 * Math.cos(this.stroke) + 0.5);
+    return this.heave * (0.06 + 0.36 * swing);
   }
   load = 0;
   compression = 0;
@@ -1356,6 +1373,9 @@ export class Race {
     const drive = sliding
       ? gravity
       : Math.max(gravity, Math.min(2, (8 - this.v) * 0.75));
+    const pushing =
+      this.grounded && !this.roof && !this.roll && !this.falling && !braking;
+    this.heaveAlong(dt, pushing ? drive - gravity : 0);
 
     const shoulder = this.offRoad;
     if (!(braking && down && this.brake > 0 && this.v === 0))

@@ -1395,9 +1395,14 @@ for (const mesh of upperBody) driver.attach(mesh);
 const shoulder = new T.Vector3(),
   grip = new T.Vector3(),
   forward = new T.Vector3(0, 0, 1);
-export function poseDriver(lean: number, steer: number, view = playerView) {
+export function poseDriver(
+  lean: number,
+  steer: number,
+  view = playerView,
+  rocking = 0,
+) {
   const { driver: body, steeringWheel: wheel, hands, sleeves } = view;
-  body.rotation.z = -lean;
+  body.rotation.set(-rocking, 0, -lean);
   wheel.rotation.z = -steer * (Math.PI / 3);
   for (let i = 0; i < sleeves.length; i++) {
     const sleeve = sleeves[i];

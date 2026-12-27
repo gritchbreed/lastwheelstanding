@@ -880,7 +880,10 @@ function draw(dt: number) {
     span.group.visible = !high || span.s > s || span.s < s - back - 1;
   if (view === "driver") {
     // Follow the kart's heading and slope without inheriting suspension shake.
-    playerView.chassis.localToWorld(camera.position.set(0, 1.94, 0.08));
+    const sway = calm.matches ? 0 : 0.35 * race.rocking;
+    playerView.chassis.localToWorld(
+      camera.position.set(0, 1.94 - 0.3 * Math.abs(sway), 0.08 - sway),
+    );
     camera.rotation.copy(cart.rotation);
     camera.rotateX(-0.17);
   }
@@ -1249,12 +1252,15 @@ function place(race: Race, view: typeof playerView) {
   // Turn round the road's own direction, before the kart's heading.
   curled.setFromAxisAngle(alongRoad.set(-dir, slope, 1).normalize(), angle);
   cart.quaternion.premultiply(curled);
-  poseDriver(race.driverLean, race.steering, view);
+  const { rocking } = race;
+  poseDriver(race.driverLean, race.steering, view, rocking);
   chassis.rotation.z =
     race.bank + race.steering * Math.min(1, v / 14) * 0.095 * race.tuning.roll;
   chassis.rotation.x =
     race.pitch -
-    (race.load * 0.09 * race.tuning.brake * race.spec.height) / 0.72;
+    (race.load * 0.09 * race.tuning.brake * race.spec.height) / 0.72 -
+    // The body dips and rises with the driver's weight.
+    (calm.matches ? 0 : rocking * 0.09);
   chassis.position.y =
     race.tuning.radius -
     0.45 +
