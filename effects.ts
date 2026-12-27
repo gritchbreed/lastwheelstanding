@@ -211,6 +211,39 @@ export function burst(
   void banner.offsetWidth;
   banner.className = (box ? "blast" : "wreck") + (major ? " major" : "");
 }
+// Entry throws two sheets of spray. Smaller drops trail the wet tires.
+export function spray(r: Race, count: number, power: number) {
+  if (calm.matches) return;
+  for (let i = 0; i < count; i++) {
+    const f = next(),
+      side = i % 2 ? 1 : -1;
+    const s = r.s + Math.random() * 1.8 - 0.9;
+    const x = center(s) + r.x + (side * r.spec.track) / 2;
+    f.p.set(x, surface(s, x) + 0.15, -s);
+    const forward = r.v * (0.2 + Math.random() * 0.6);
+    f.v.set(
+      heading(s) * forward + side * (1 + Math.random() * 8 * power),
+      (3 + Math.random() * 11) * power - grade(s) * forward,
+      -forward,
+    );
+    const size = (0.035 + Math.random() * 0.115) * Math.sqrt(power);
+    f.size.set(size, size * 1.8, size);
+    f.twist = Math.random() * 8;
+    f.color.setHex(i % 3 === 0 ? 0xf4ffff : i % 3 === 1 ? 0x62cffd : 0xa0efff);
+    f.life = 0.16 + power * (0.22 + Math.random() * 0.48);
+  }
+}
+
+export function wetTrail(r: Race, dt: number) {
+  if (!r.wet || !r.grounded || r.result || r.v < 2) return;
+  const rate = r.inWater ? 240 : 24 * r.wet;
+  spray(
+    r,
+    2 * Math.floor((dt * rate * Math.min(1, r.v / 25)) / 2 + Math.random()),
+    r.inWater ? 0.57 : 0.21,
+  );
+}
+
 // Wind streaks beside the road and grit from the tires while driving.
 export function rush(r: Race, dt: number) {
   const speed = Math.min(1, Math.max(0, (r.v - 19) / 14));
@@ -238,7 +271,7 @@ export function rush(r: Race, dt: number) {
     f.gravity = 0;
   }
   const loose = r.offRoad;
-  if (r.grounded && r.v > 9)
+  if (r.grounded && r.v > 9 && !r.inWater)
     grit += dt * Math.min(1, r.v / 28) * (loose ? 150 : 28);
   while (grit >= 1) {
     grit--;

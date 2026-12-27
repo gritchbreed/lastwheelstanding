@@ -82,7 +82,8 @@ for (const result of [
   run(true, 12),
   run(true, 20),
 ]) {
-  assert.ok(Math.abs(result.failure - 1467) < 12);
+  // Taking the bypass through the water saves braking before turn two.
+  assert.ok(Math.abs(result.failure - 1624) < 12);
   console.log(
     "Brake failure",
     Math.round(result.failure),

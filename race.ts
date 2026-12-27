@@ -45,6 +45,27 @@ export const grade = (s: number) => (s < top ? 0 : sample(grades, s));
 export const elevation = (s: number) =>
   s < top ? heights[0] : sample(heights, s);
 export const ramps = course.ramps.map(([s]) => s);
+const lip = course.pit.ramp;
+export const pit = {
+  start: lip + 3,
+  end: lip + 3 + course.pit.length,
+  side: 0,
+};
+export const puddles = course.puddles.map(([start, side]) => ({
+  start,
+  end: start + 8,
+  side,
+}));
+export const water = [pit, ...puddles];
+// Half the road, with slightly rounded ends. Shared by tires and rendering.
+export function waterBounds(zone: typeof pit, s: number) {
+  if (!zone.side) return [-7.8, 7.8];
+  const u = (s - zone.start) / 4 - 1;
+  const half =
+    2.65 * Math.sqrt(Math.max(0, 1 - u ** 4)) * (0.96 + 0.04 * Math.sin(4 * s));
+  const mid = 2.85 * zone.side;
+  return [mid - half, mid + half];
+}
 // The road widens from start, divides at split, meets at join and is back to
 // its normal width at end. Route -1 has a jump. Route 1 has a slalom
 // and a cardboard wall, which costs about as much speed as the landing.
@@ -357,6 +378,7 @@ export class Race {
       this.stuntPoints +
       this.debrisPoints +
       this.smashPoints +
+      this.waterPoints +
       this.damagePoints +
       this.wheelPoints
     );
@@ -405,6 +427,7 @@ export class Race {
       stuntPoints: this.stuntPoints,
       debrisPoints: this.debrisPoints,
       smashPoints: this.smashPoints,
+      waterPoints: this.waterPoints,
       damagePoints: this.damagePoints,
       wheelPoints: this.wheelPoints,
       lastWheelPoints,
@@ -537,6 +560,61 @@ export class Race {
   loops = 0;
   pipePlan?: { direction: number; goal: number };
   draft = 0;
+  waterPoints = 0;
+  wet = 0;
+  inWater = false;
+  splash = (_deep: boolean) => {};
+  private pitDone = false;
+  private clearedLip = false;
+  get tireGrip() {
+    return 1 - this.wet * 0.15;
+  }
+  private crossWater(from: number, dt: number) {
+    this.wet = Math.max(0, this.wet - dt);
+    if (from < pit.start && this.s >= pit.start)
+      this.clearedLip = !this.grounded && this.launched && this.y > 0;
+    let touching = false;
+    for (const zone of water) {
+      if (
+        from >= zone.end ||
+        this.s < zone.start ||
+        !this.grounded ||
+        this.route
+      )
+        continue;
+      const [left, right] = waterBounds(zone, this.s);
+      if (
+        this.x + this.spec.track / 2 < left ||
+        this.x - this.spec.track / 2 > right
+      )
+        continue;
+      const deep = zone === pit;
+      const distance = Math.max(
+        0,
+        Math.min(this.s, zone.end) - Math.max(from, zone.start),
+      );
+      // Distance-based loss, independent of frame rate and entry speed.
+      this.v *= (deep ? 0.7 : 0.925) ** (distance / (zone.end - zone.start));
+      touching = true;
+      this.wet = deep ? 2 : 3;
+      if (!this.inWater) this.splash(deep);
+      if (deep && !this.pitDone) {
+        this.pitDone = true;
+        if (this.v >= 60 / 3.6 || this.clearedLip) {
+          this.waterPoints += 100;
+          this.cheer("BIG SPLASH!", 100);
+        }
+      }
+    }
+    this.inWater = touching;
+    if (!this.pitDone && this.s >= pit.end) {
+      this.pitDone = true;
+      if (this.clearedLip) {
+        this.waterPoints += 200;
+        this.cheer("CLEAN JUMP!", 200);
+      }
+    }
+  }
   // Angle travelled round the pipe since entering it or falling off its wall.
   turned = 0;
   // Lean left over from a fall, which settles onto the surface.
@@ -1290,6 +1368,7 @@ export class Race {
       Math.max(0, (-tilted * curve * this.v ** 2) / Math.hypot(1, tilted)) / 20;
     const grip = down
       ? this.tuning.grip *
+        this.tireGrip *
         (shoulder && !tilted ? 13 : 24) *
         pressed *
         Math.max(0, hold) *
@@ -1343,6 +1422,7 @@ export class Race {
               1)) *
         (1 - piped * (outward ? steep : 0)) -
       this.vx *
+        this.tireGrip *
         (this.body ? 3.7 : 1.95) *
         (2 - this.tuning.balance) *
         // Holding a turn in the pipe keeps the kart going round.
@@ -1370,6 +1450,7 @@ export class Race {
     }
     this.settle *= Math.exp(-6 * dt);
     if (!this.falling) this.x += this.vx * dt;
+    const previousS = this.s;
     this.s += this.v * dt;
     this.follow();
     if (this.s >= length) {
@@ -1386,6 +1467,7 @@ export class Race {
     }
     if (this.falling) this.drop(dt);
     else this.vertical(dt);
+    this.crossWater(previousS, dt);
     if (this.gameOver || this.falling) return;
     if (piped && this.circle(dt, hold)) return;
     const edge = pipeHalf(this.s, this.tuning.edge) + this.widening;
@@ -1555,10 +1637,18 @@ export function driveCPU(
         : player.x + (cpu.x >= player.x ? 3.4 : -3.4);
   }
   if (close) target = player.x + (cpu.x >= player.x ? 3.4 : -3.4);
+  if (level !== "Easy") {
+    const pool = puddles.find((p) => s < p.end && p.start - s < skill.look);
+    if (pool) target = -2.5 * pool.side;
+  }
   if (ramp) {
     const jump =
-      cpu.brake > 0 &&
-      cpu.body > skill.health &&
+      (ramp === lip
+        ? level !== "Easy" &&
+          cpu.v >= 20 &&
+          cpu.body >= 35 &&
+          cpu.wheelCount >= 3
+        : cpu.brake > 0 && cpu.body > skill.health) &&
       (ramp === fork.ramp || course.cpuRamps.includes(ramps.indexOf(ramp)));
     target = (jump ? 1 : -1) * 3 * rampSide(ramp);
   }

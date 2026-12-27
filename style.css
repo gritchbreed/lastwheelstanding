@@ -1148,6 +1148,30 @@ body.end #result {
   background: #80f5ff;
   color: #063957;
 }
+#wet {
+  margin-top: 5px;
+  padding: 4px 8px;
+  color: #c6ffff;
+  background: #07477f;
+  font: bold italic clamp(11px,1.4vw,15px) Arial;
+  transform: skew(-8deg);
+  box-shadow: 2px 3px var(--ink);
+}
+#drops {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 9px 12px at 19% 31%, #ffffffde 5%, #87ccff33 32%, #03548644 75%, #dcffffb0 86%, transparent),
+    radial-gradient(ellipse 5px 7px at 76% 72%, #fff9 10%, #aae3ff33 45%, #bffaff88 83%, transparent),
+    radial-gradient(ellipse 3px 4px at 64% 14%, #dfffffbb, transparent);
+  background-size: 31vw 47vh, 23vw 29vh, 15vw 19vh;
+  mask-image: radial-gradient(ellipse,transparent 12%,black 70%);
+}
+@media (prefers-reduced-motion: reduce) {
+  #drops { display: none; }
+}
 .tally {
   display: grid;
   grid-template-columns: 1.6fr 1fr 1fr;

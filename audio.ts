@@ -119,6 +119,11 @@ function tone(
   source.start(t);
   source.stop(t + duration);
 }
+export function splashSound(power: number) {
+  if (!power) return;
+  hiss(0.65 * power, 0.55, "lowpass", 1900, 160);
+  hiss(0.38 * power, 1.1, "bandpass", 5800, 1100, 0.075);
+}
 export function boxSound(power: number) {
   hiss(0.35 + power * 0.4, 0.16 + power * 0.14, "bandpass", 1100, 320);
   tone("triangle", 0.3 + power * 0.3, 0.14, 170, 70);
@@ -157,8 +162,11 @@ export function updateSound(race: Race, playing: boolean, braking: boolean) {
   const rough = race.offRoad || race.body === 0 ? 1.5 : 1;
   const set = (p: AudioParam, value: number) =>
     p.setTargetAtTime(value, t, 0.05);
-  set(rolling.gain.gain, speed * 0.5 * contact * rough);
-  set(rolling.filter.frequency, 90 + speed * 420 * rough);
+  set(rolling.gain.gain, speed * (race.inWater ? 0.85 : 0.5) * contact * rough);
+  set(
+    rolling.filter.frequency,
+    race.inWater ? 1500 + speed * 1400 : 90 + speed * 420 * rough,
+  );
   set(wind.gain.gain, speed ** 2 * 0.16 * (1 - 0.35 * race.draft));
   set(wind.filter.frequency, 500 + speed * (900 - 500 * race.draft));
   const rubbing =

@@ -35,6 +35,45 @@ async function layout() {
   const { Race, driveCPU, pipe, fork, length, ramps, obstacles, turns } = m;
   const course = courses.find((c) => c.id === id);
   assert.equal(length, course.length);
+  const { pit, puddles, rampSide } = m;
+  const runWater = (start, end, x, speed) => {
+    const r = new Race();
+    r.s = start;
+    r.v = speed / 3.6;
+    r.x = x;
+    let entries = 0;
+    r.splash = () => entries++;
+    while (r.s < end && !r.result && r.time < 10) r.step(1 / 120, 0, false);
+    assert.ok(r.s >= end);
+    return { r, entries };
+  };
+  const lip = course.pit.ramp;
+  const lane = 3 * rampSide(lip);
+  const jump = (speed, x = lane) => runWater(lip - 12, pit.end + 1, x, speed);
+  const clean = jump(90),
+    short = jump(70),
+    bypass = jump(70, -lane);
+  assert.deepEqual(
+    [clean.entries, clean.r.waterPoints, clean.r.wet],
+    [0, 200, 0],
+  );
+  for (const { entries, r } of [short, bypass]) {
+    assert.deepEqual([entries, r.waterPoints], [1, 100]);
+    assert.ok(r.tireGrip >= 0.7 && r.tireGrip < 0.73);
+  }
+  assert.ok(short.r.v > bypass.r.v);
+  assert.equal(bypass.r.body, 100);
+  assert.equal(puddles.length, 2);
+  for (const pool of puddles) {
+    const lane = pool.side * 3;
+    const wet = runWater(pool.start - 1, pool.end + 0.2, lane, 90);
+    const dry = runWater(pool.start - 1, pool.end + 0.2, -lane, 90);
+    assert.deepEqual([wet.entries, dry.entries, wet.r.waterPoints], [1, 0, 0]);
+    assert.ok(wet.r.v / dry.r.v > 0.9 && wet.r.v / dry.r.v < 0.95);
+    assert.ok(wet.r.tireGrip >= 0.55 && wet.r.tireGrip < 0.57);
+    for (let i = 0; i < 365; i++) wet.r.step(1 / 120, 0, true);
+    assert.equal(wet.r.tireGrip, 1);
+  }
 
   // Bends follow each other without overlap and the road never turns too far.
   course.bends.forEach((b, i) => {

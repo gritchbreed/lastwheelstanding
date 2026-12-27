@@ -1,5 +1,14 @@
 import { workshop } from "./workshop";
-import { burst, resetFx, rush, severity, updateFx } from "./effects";
+import {
+  burst,
+  resetFx,
+  rush,
+  severity,
+  updateFx,
+  spray,
+  wetTrail,
+} from "./effects";
+import { installWater } from "./water";
 import {
   beepSound,
   boxSound,
@@ -10,6 +19,7 @@ import {
   resumeSound,
   setMuted,
   startSound,
+  splashSound,
   updateSound,
   wheelSound,
 } from "./audio";
@@ -24,6 +34,8 @@ import * as T from "three";
 import R from "@dimforge/rapier3d-compat";
 import {
   Race,
+  pit,
+  puddles,
   driveCPU,
   levels,
   type Level,
@@ -339,6 +351,16 @@ function start() {
   race = new Race(spec);
   race.assist = assist;
   grid();
+  for (const r of [race, cpu]) {
+    if (!r) continue;
+    r.splash = (deep) => {
+      const distance = Math.abs(r.s - race.s);
+      if (distance > 75 || race.over) return;
+      const power = Math.min(1, r.v / 35) * (deep ? 1 : 0.55);
+      spray(r, Math.round(power * 145), power);
+      splashSound(power * (r === race ? 1 : 0.55 * (1 - distance / 75)));
+    };
+  }
   cardboard.reset(race, cpu);
   race.wheelLost = (i) => shedWheel(i, race, playerView);
   gains.replaceChildren();
@@ -443,6 +465,9 @@ function finish() {
     row("Crowd", (r) => r.crowd, "subtotal"),
     row("Air", (r) => r.distancePoints, "detail"),
     row("Rolls", (r) => r.stuntPoints, "detail"),
+    scores.some((r) => r.waterPoints)
+      ? row("Water pit", (r) => r.waterPoints, "detail")
+      : "",
     scores.some((r) => r.debrisPoints)
       ? row("Debris hits", (r) => r.debrisPoints, "detail")
       : "",
@@ -661,6 +686,7 @@ let viewRoute: Route = 0,
 const sparks = Array.from({ length: 22 }, () =>
   part(scene, 0xffb600, 0, 0, 0, 0.05, 0.05, 0.21),
 );
+let ripple: ((time: number) => void) | undefined;
 function draw(dt: number) {
   if (garage.open) {
     bench.draw();
@@ -713,6 +739,11 @@ function draw(dt: number) {
   // The driver keeps the view after the line until the kart comes to rest.
   const resting = !!race.result?.finished && race.restAt >= 0;
   const view = playing && !resting ? views[viewIndex] : "chase";
+  ripple?.(time);
+  const wet = playing && !race.result && race.wet > 0;
+  $("#wet").hidden = !wet;
+  $("#drops").style.opacity =
+    wet && view === "driver" ? String(Math.min(1, race.wet * 0.6)) : "0";
   const high = view === "high";
   const intro = high ? 0 : Math.max(0, 1 - time / 2);
   const speed = Math.min(1, v / 35);
@@ -967,6 +998,17 @@ function draw(dt: number) {
   if (playing && ramp && body < 40 && !warning && time >= until)
     $("#notice").textContent =
       rampSide(ramp) < 0 ? "LOW BODY! KEEP RIGHT ▶" : "◀ KEEP LEFT! LOW BODY";
+  if (playing && !warning && time >= until && !race.result && !row) {
+    const pool = puddles.find((p) => p.start > s && p.start - s < 43);
+    if (ramp === course.pit.ramp && s < pit.start)
+      $("#notice").textContent =
+        rampSide(ramp) < 0
+          ? "◀ JUMP LEFT OVER WATER"
+          : "JUMP RIGHT OVER WATER ▶";
+    else if (pool)
+      $("#notice").textContent =
+        pool.side < 0 ? "PUDDLE! KEEP RIGHT ▶" : "◀ PUDDLE! KEEP LEFT";
+  }
   const cheering = playing && !race.result && time - race.cheerAt < 1.75;
   $("#crowd").textContent =
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
@@ -993,6 +1035,10 @@ function draw(dt: number) {
   }
   document.body.classList.toggle("coasting", playing && race.over);
   if (playing && dt && !race.over) rush(race, dt);
+  if (playing && !race.over) {
+    wetTrail(race, dt);
+    if (cpu && show) wetTrail(cpu, dt);
+  }
   updateSound(race, playing, held("Space"));
   updateFx(dt);
   if (playing) crowd.update(dt, [race, cpu ?? null]);
@@ -1088,6 +1134,8 @@ function prepare() {
   scene.add(casters);
   renderer.render(scene, camera);
   scene.remove(casters);
+  ripple = installWater(renderer, scene);
+  renderer.compile(scene, camera);
   shape.dispose();
   plain.dispose();
   textured.dispose();

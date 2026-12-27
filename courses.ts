@@ -35,6 +35,8 @@ export type Course = {
   bends: Bend[];
   // Ends of the ramps with their side of the road, -1 for left.
   ramps: [s: number, side: number][];
+  pit: { ramp: number; length: number };
+  puddles: [start: number, side: number][];
   // Ramps which the CPU likes to jump, counted from 0.
   cpuRamps: number[];
   // The fork needs 240 m and the same grade on both routes.
@@ -151,6 +153,11 @@ const hills: Course = {
     [later(1810), -1],
   ],
   cpuRamps: [0, 3, 5],
+  pit: { ramp: 170, length: 18 },
+  puddles: [
+    [225, -1],
+    [510, -1],
+  ],
   fork: 1020,
   pipe: { start: 2282, end: 2462 },
   bumps: { start: 570, end: 610 },
@@ -261,6 +268,11 @@ const neon: Course = {
     [1710, 1],
   ],
   cpuRamps: [0, 2],
+  pit: { ramp: 1510, length: 20 },
+  puddles: [
+    [653, -1],
+    [2000, 1],
+  ],
   fork: 1160,
   pipe: { start: 410, end: 590 },
   bumps: { start: 1104, end: 1136 },
