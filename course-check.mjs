@@ -126,9 +126,12 @@ async function layout() {
           r.v * 1.1 +
             (r.v ** 2 - target ** 2) / Math.max(3, 38 * r.tuning.brake - 12),
         );
+      // Pass a ramp on its free side.
+      const near = ramps.find((at) => at > r.s - 4 && at - r.s < 60);
+      const x = near ? -2.7 * rampSide(near) : 0;
       r.step(
         1 / 120,
-        Math.max(-1, Math.min(1, -r.x * 0.52 - r.vx * 0.15)),
+        Math.max(-1, Math.min(1, (x - r.x) * 0.52 - r.vx * 0.15)),
         warned && r.v > target,
       );
       if (!entry && r.s >= t - m.reach(t)) entry = r.v;
@@ -168,7 +171,9 @@ async function layout() {
       time = 0,
       total = 0,
       body = 0,
-      brake = 0;
+      brake = 0,
+      finished = 0,
+      stalled = 0;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const runs = 30;
     for (let i = 0; i < runs; i++) {
@@ -182,17 +187,25 @@ async function layout() {
         step(dt, Math.max(-1, Math.min(1, steer + error)), braking);
       };
       while (!r.result && r.time < 200) driveCPU(r, nobody, level);
-      assert.ok(r.result?.finished, level + " did not finish");
+      // An expert course may defeat a fast driver, but never a careful one.
+      if (!course.expert || level === "Easy")
+        assert.ok(r.result?.finished, level + " did not finish");
+      finished += (100 * Number(!!r.result?.finished)) / runs;
+      stalled += (100 * Number(r.stalledAt !== null)) / runs;
       time += r.time / runs;
       total += r.result.total / runs;
       body += r.body / runs;
       brake += r.brake / runs;
     }
     table[level] = Object.fromEntries(
-      Object.entries({ time, total, body, brake }).map(([k, v]) => [
-        k,
-        Number(v.toFixed(1)),
-      ]),
+      Object.entries({
+        time,
+        total,
+        body,
+        brake,
+        "finished %": finished,
+        "stalled %": stalled,
+      }).map(([k, v]) => [k, Number(v.toFixed(1))]),
     );
   }
   console.log(course.name);
@@ -201,6 +214,40 @@ async function layout() {
   assert.ok(table.Normal.time > table.Hard.time);
   assert.ok(table.Easy.total < table.Normal.total);
   assert.ok(table.Normal.total < table.Hard.total);
+
+  // Speed carries a kart over a climb. One which brakes before it stalls.
+  // Every climb asks for more speed than the one before.
+  const needs = m.climbs.map((c) => {
+    const climb = (kmh) => {
+      const r = new Race();
+      obstacles.forEach((_, i) => r.hits.add(i));
+      r.s = c.start - 2;
+      r.v = kmh / 3.6;
+      while (r.s < c.end)
+        r.step(
+          1 / 120,
+          Math.max(-1, Math.min(1, -r.x * 0.52 - r.vx * 0.15)),
+          false,
+        );
+      return r;
+    };
+    let need = 60;
+    while (climb(need).stalledAt !== null) need += 5;
+    const slow = climb(need - 40),
+      fast = climb(need);
+    assert.ok(slow.stalledAt > c.start && slow.time > fast.time + 1);
+    return {
+      at: c.start,
+      "needs km/h": need,
+      "fast s": Number(fast.time.toFixed(1)),
+      "slow s": Number(slow.time.toFixed(1)),
+    };
+  });
+  if (needs.length) console.table(needs);
+  needs.forEach((n, i) => {
+    assert.ok(n["needs km/h"] < 190, "climb too steep at " + n.at);
+    if (i) assert.ok(n["needs km/h"] > needs[i - 1]["needs km/h"]);
+  });
 
   // Gentle bends can be taken flat out along the middle.
   for (const t of turns.filter(m.isGentle)) {
@@ -306,7 +353,9 @@ async function layout() {
 async function play() {
   const { chromium } = await import("playwright");
   const course = courses.find((c) => c.id === id);
-  const other = courses[(courses.indexOf(course) + 1) % courses.length];
+  // The button moves on by one course, so begin at the one before.
+  const other =
+    courses[(courses.indexOf(course) + courses.length - 1) % courses.length];
   const browser = await chromium.launch({
     channel: "chrome",
     args: ["--enable-unsafe-swiftshader"],

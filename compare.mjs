@@ -62,11 +62,17 @@ function run(brake, hold = 1, route = 1) {
     hits: r.collisions,
     remaining: r.brake,
     failure,
+    causes: [r.brakesGoneAt, r.wheelLostAt, r.stalledAt],
   };
 }
 const full = run(false);
 const careful = run(true);
 console.table({ full, careful });
+// The result screen names the place where the brakes failed or a wheel went.
+assert.ok(Math.abs(careful.causes[0] - careful.failure) < 1);
+assert.deepEqual(careful.causes.slice(1), [null, null]);
+assert.equal(full.causes[0], null);
+assert.ok(full.causes[1] > startLine && full.causes[1] < length);
 assert.ok(full.kmh > 100);
 assert.ok(full.hits > careful.hits);
 // A broken frame can now finish faster. The cost is wheel loss, not time.

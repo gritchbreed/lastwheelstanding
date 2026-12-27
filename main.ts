@@ -5,6 +5,7 @@ import {
   rush,
   severity,
   updateFx,
+  labour,
   spray,
   wetTrail,
 } from "./effects";
@@ -36,6 +37,10 @@ import {
   Race,
   pit,
   puddles,
+  climbs,
+  strain,
+  stallSpeed,
+  facts,
   driveCPU,
   levels,
   type Level,
@@ -153,6 +158,18 @@ courseButton.onclick = () => {
   if (playing) return;
   openCourse(courses[(courses.indexOf(course) + 1) % courses.length]);
 };
+const count = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
+$("#facts").innerHTML =
+  (course.expert ? "<b>EXPERT · Kart setup recommended</b>" : "") +
+  [
+    fullLength.toLocaleString("en-US") + " m",
+    "drop " + Math.round(facts.drop) + " m",
+    count(facts.tight, "tight bend"),
+    ...(facts.climbs ? [count(facts.climbs, "steep climb")] : []),
+    count(facts.jumps, "jump"),
+  ]
+    .map((text) => "<span>" + text + "</span>")
+    .join(" · ");
 // Hay rows look different on each course.
 const say = (text: string) => text.replace("HAY", course.hay);
 const assistKey = "boxcart.assist.v1";
@@ -452,6 +469,23 @@ function finish() {
     key: "lastWheelPoints" | "slidePoints" | "finishPoints" | "placePoints",
   ) =>
     scores.some((r) => r[key]) ? row(label, (r) => r[key], "detail bonus") : "";
+  const troubles = (
+    [
+      ["Brakes gone at", race.brakesGoneAt],
+      ["Stalled uphill at", race.stalledAt],
+      ["First wheel lost at", race.wheelLostAt],
+    ] as [string, number | null][]
+  )
+    .filter((entry): entry is [string, number] => entry[1] !== null)
+    .sort((a, b) => a[1] - b[1])
+    .map(
+      ([text, at]) =>
+        "<span>" +
+        text +
+        " " +
+        Math.floor(at - startLine).toLocaleString("en-US") +
+        " m</span>",
+    );
   $("#result").innerHTML = [
     '<div class="finishTitle">' + title + "</div>",
     cpu
@@ -497,6 +531,10 @@ function finish() {
         " · Rolls " +
         race.rolls +
         "</div>",
+    // Where the player's run went wrong. It names no cure on purpose.
+    troubles.length
+      ? '<div class="breakdown trouble">' + troubles.join(" · ") + "</div>"
+      : "",
   ].join("");
   $("#start").textContent = "RETRY  ▶";
 }
@@ -1009,6 +1047,18 @@ function draw(dt: number) {
       $("#notice").textContent =
         pool.side < 0 ? "PUDDLE! KEEP RIGHT ▶" : "◀ PUDDLE! KEEP LEFT";
   }
+  const effort = playing ? strain(race) : 0;
+  $("#notice").classList.toggle("strain", effort > 0);
+  if (playing && !warning && !row && !race.result) {
+    if (effort)
+      $("#notice").textContent = v < stallSpeed ? "CRAWLING…" : "LOSING SPEED!";
+    else if (
+      time >= until &&
+      !ramp &&
+      climbs.some((c) => c.start > s && c.start - s < 130)
+    )
+      $("#notice").textContent = "▲ CLIMB AHEAD! KEEP YOUR SPEED";
+  }
   const cheering = playing && !race.result && time - race.cheerAt < 1.75;
   $("#crowd").textContent =
     "CROWD  " + (race.result?.crowd ?? race.crowd).toLocaleString("en-US");
@@ -1037,12 +1087,18 @@ function draw(dt: number) {
   if (playing && dt && !race.over) rush(race, dt);
   if (playing && !race.over) {
     wetTrail(race, dt);
+    if (effort) labour(race, effort, dt);
     if (cpu && show) wetTrail(cpu, dt);
   }
   updateSound(race, playing, held("Space"));
   updateFx(dt);
   if (playing) crowd.update(dt, [race, cpu ?? null]);
   playerView.driver.visible = view !== "driver";
+  // After the camera is placed, so that only the kart shakes.
+  if (effort && !calm.matches) {
+    playerView.chassis.position.y += 0.025 * effort * Math.sin(time * 58);
+    playerView.chassis.rotation.z += 0.014 * effort * Math.sin(time * 41);
+  }
   renderer.render(scene, camera);
   playerView.driver.visible = true;
 }

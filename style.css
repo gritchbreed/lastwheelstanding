@@ -1976,3 +1976,50 @@ body:has(#paused[open]) #gains div {
     display: none;
   }
 }
+
+/* What to expect from the course, shown before the start only. */
+#facts {
+  width: fit-content;
+  max-width: 94vw;
+  margin: 0 auto 12px;
+  padding: 5px 12px;
+  background: #113c3bef;
+  color: var(--paper);
+  font: bold 13px/1.45 Arial;
+  white-space: normal;
+}
+#facts span {
+  white-space: nowrap;
+}
+#facts b {
+  display: block;
+  color: var(--gold);
+}
+body.end #facts {
+  display: none;
+}
+#notice.strain {
+  color: var(--gold);
+}
+.breakdown.trouble {
+  color: var(--gold);
+}
+.breakdown.trouble span {
+  white-space: nowrap;
+}
+@media (max-height: 450px) {
+  /* The other details are left out here, but this one explains the result. */
+  body.end .breakdown.trouble {
+    display: block;
+    font-size: 10px;
+  }
+  #facts {
+    margin-bottom: 6px;
+    padding: 3px 10px;
+    font-size: 11px;
+  }
+  #facts b {
+    display: inline;
+    margin-right: 6px;
+  }
+}

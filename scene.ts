@@ -18,6 +18,7 @@ import {
 import * as T from "three";
 import type { Fan } from "./crowd";
 import { course } from "./courses";
+import { canyonLand, dusk } from "./canyon";
 import { caseSkin, foamSkin, neonCity, night } from "./neon";
 import {
   turns,
@@ -54,16 +55,23 @@ import {
 } from "./race";
 export const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(60, 1, 0.1, 340);
-const neon = course.theme === "neon";
-scene.background = new T.Color(neon ? night.sky : 0x83d5df);
-scene.fog = neon ? new T.Fog(night.fog, 55, 215) : new T.Fog(0xffe2ab, 42, 184);
+const neon = course.theme === "neon",
+  canyon = course.theme === "canyon";
+scene.background = new T.Color(neon ? night.sky : canyon ? dusk.sky : 0x83d5df);
+scene.fog = neon
+  ? new T.Fog(night.fog, 55, 215)
+  : canyon
+    ? new T.Fog(dusk.fog, 60, 225)
+    : new T.Fog(0xffe2ab, 42, 184);
 scene.add(
   neon
     ? new T.HemisphereLight(0xd9d2ff, 0x8a5fb8, 1.9)
-    : new T.HemisphereLight(0xfffcf4, 0xb6b5cd, 1.85),
+    : canyon
+      ? new T.HemisphereLight(0xffeedd, 0xb98a86, 1.75)
+      : new T.HemisphereLight(0xfffcf4, 0xb6b5cd, 1.85),
 );
 export const sun = new T.DirectionalLight(
-  neon ? 0xffd6f2 : 0xfff2db,
+  neon ? 0xffd6f2 : canyon ? 0xffd29c : 0xfff2db,
   neon ? 1.7 : 2.15,
 );
 sun.position.set(45, 80, 28);
@@ -266,6 +274,13 @@ function strip(
       tints.push(col.r, col.g, col.b);
     }
 }
+// Distance from the road at which a block clears it over its whole depth.
+function beside(s: number, side: number, w: number, d: number, gap: number) {
+  let x = 0;
+  for (let t = s - d / 2; t <= s + d / 2; t += 2)
+    x = Math.max(x, gap + w / 2 + side * (line(t) - line(s)));
+  return x * side;
+}
 const kit = {
   scene,
   cube,
@@ -278,16 +293,25 @@ const kit = {
   finishes,
   rand,
   spectators,
+  beside,
   line: (s: number) => line(s),
 };
 export type Kit = typeof kit;
-const city = neon ? neonCity(kit) : undefined;
+const nightCity = neon ? neonCity(kit) : undefined;
+// Scenery of its own. Scrap Hill is built by this file.
+const city = nightCity ?? (canyon ? canyonLand(kit) : undefined);
 const planks = (s: number) =>
   neon ? (s % 2 ? 0x574a96 : 0x4d4187) : s % 2 ? 0x9c7048 : 0x8a603b;
 function pave(s: number, dashes = true) {
   // The start hill is built from boards.
   const color =
-    s < course.apron.hold ? planks(s) : neon ? night.asphalt : 0x615956;
+    s < course.apron.hold
+      ? planks(s)
+      : neon
+        ? night.asphalt
+        : canyon
+          ? dusk.road
+          : 0x615956;
   strip(s, s + 1, -5.6, 5.6, 0, color);
   // Planks cover the raised side of a bank.
   const bank = bankAt(s);
@@ -304,7 +328,7 @@ function widen(s: number) {
     line = (p) => center(p) + side * apron(p);
     pave(s, false);
     roadside(s, side);
-    if (!city && s < course.apron.hold) {
+    if (!neon && s < course.apron.hold) {
       prop(s % 2 ? red : white, s, side * 7, 0.72, 0.06, 0.5, 1);
       if (s % 4 === 0) prop(0x75432c, s, side * 8.15, 1.6, 0.26, 3.6, 0.26);
     }
@@ -674,6 +698,10 @@ for (const r of [...ramps, fork.ramp]) {
   }
 }
 line = (s) => center(s);
+if (city && "landmarks" in city) {
+  city.landmarks();
+  flush();
+}
 // Painted arrows sweep along the raised side of each bank.
 for (const t of banks) {
   const side = outside(t);
@@ -762,17 +790,25 @@ const board = neon ? ["#17142e", "#ff5fae"] : ["#df3a22", "#fff9df"];
           ? Math.floor((s - pipe.start) / 8) % 2
             ? neon
               ? night.pink
-              : 0xe83c19
+              : canyon
+                ? dusk.rust
+                : 0xe83c19
             : neon
               ? night.cyan
-              : 0x00877f
+              : canyon
+                ? dusk.ink
+                : 0x00877f
           : i % 2
             ? neon
               ? 0x55747c
-              : 0xb98350
+              : canyon
+                ? 0x8d5c38
+                : 0xb98350
             : neon
               ? 0x4a676f
-              : 0xa8733f,
+              : canyon
+                ? 0x7c4e2e
+                : 0xa8733f,
       );
       // Daylight from above. The material itself is unlit.
       if (!neon || !hoop)
@@ -835,7 +871,17 @@ const board = neon ? ["#17142e", "#ff5fae"] : ["#df3a22", "#fff9df"];
   for (const side of [-1, 1])
     frame(part(gantry, ink, side * 7.6, 3.6, 0, 0.45, 7.2, 0.45), timber);
   frame(part(gantry, ink, 0, 7.1, -0.1, 15.6, 0.3, 0.4), warning);
-  sign(gantry, "◀ THE PIPE ▶", 0, 6.2, 0.16, 9, 1.6, board[0], board[1]);
+  sign(
+    gantry,
+    canyon ? "◀ THE SHAFT ▶" : "◀ THE PIPE ▶",
+    0,
+    6.2,
+    0.16,
+    9,
+    1.6,
+    board[0],
+    board[1],
+  );
 }
 // Lights above the start: red, yellow and green. Only their colours change.
 const lamps = [0xff3b30, 0xffc21f, 0x4cff5a].map((c) => ({
@@ -879,8 +925,8 @@ for (const s of [startLine + 7, length]) {
       });
     }
   }
-  if (city) {
-    city.gate(gate, first ? "START" : "FINISH", wide);
+  if (nightCity) {
+    nightCity.gate(gate, first ? "START" : "FINISH", wide);
     continue;
   }
   for (const side of [-1, 1]) {

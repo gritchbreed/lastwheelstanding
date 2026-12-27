@@ -14,20 +14,21 @@ export type Bend = {
   bank?: boolean;
   // Long enough to take without brakes.
   gentle?: boolean;
-  // Share of the usual corner speed, below 1 for a tighter bend.
+  // Share of the usual corner speed, below 1 for a tighter bend and above 1
+  // for a fast one.
   pace?: number;
 };
 export type Course = {
   id: string;
   name: string;
-  theme: "hills" | "neon";
+  theme: "hills" | "neon" | "canyon";
+  // May ask for more than the standard kart gives. All others must not.
+  expert?: boolean;
   // Where the karts wait, before the 0 m mark which all other positions use.
   start: number;
   // Extra width on each side at the start. It ends gradually after hold.
   apron: { width: number; hold: number; end: number };
   length: number;
-  // How fast braking uses up the brakes.
-  brakeWear: number;
   // Heading of the road once it has left the start.
   lead: number;
   // Distance and downhill grade (positive downhill).
@@ -66,9 +67,6 @@ const hills: Course = {
   start: -70,
   apron: { width: 3, hold: -22, end: 40 },
   length: later(2020),
-  // Calibrated so that the standard kart, slowing to 58 km/h at each tight
-  // bend, runs out of brakes at about 60% of the course.
-  brakeWear: 2.24,
   lead: -0.52,
   profile: [
     // The start hill: a flat top, a steep drop and a dip to level out in.
@@ -205,7 +203,6 @@ const neon: Course = {
   start: -70,
   apron: { width: 3, hold: -22, end: 40 },
   length: 2360,
-  brakeWear: 2.6,
   lead: 0.4,
   profile: [
     // The start hill: a flat top, a steep drop and a dip to level out in.
@@ -305,7 +302,146 @@ const neon: Course = {
   hay: "FOAM",
 };
 
-export const courses = [hills, neon];
+// A runaway mine line through red rock. Three climbs follow deep valleys, and a
+// fast bend on each valley floor tempts karts to brake away the speed they need
+// to get up the other side.
+const gulch: Course = {
+  id: "gulch",
+  name: "RUNAWAY GULCH",
+  theme: "canyon",
+  expert: true,
+  start: -70,
+  apron: { width: 3, hold: -22, end: 40 },
+  length: 3530,
+  lead: 0.4,
+  profile: [
+    // The start hill: a flat top, a steep drop and a dip to level out in.
+    [-76, 0],
+    [-73, 0.9],
+    [-48, 0.9],
+    [-22, 0.02],
+    [0, 0.25],
+    [40, 0.25],
+    [85, 0.6],
+    [130, 0.6],
+    [165, 0.22],
+    [310, 0.22],
+    // First valley and climb.
+    [355, 0.7],
+    [410, 0.7],
+    [455, -0.27],
+    [505, -0.27],
+    [550, 0.1],
+    // Trestles: short drops and rises in quick succession.
+    [600, 0.2],
+    [640, 0.52],
+    [665, 0.52],
+    [705, -0.12],
+    [725, -0.12],
+    [765, 0.5],
+    [790, 0.5],
+    [830, -0.12],
+    [850, -0.12],
+    [890, 0.3],
+    [930, 0.15],
+    [1050, 0.18],
+    // Down the shaft into the pipe, which keeps one grade.
+    [1095, 0.75],
+    [1140, 0.75],
+    [1185, 0.22],
+    [1410, 0.22],
+    [1460, 0.12],
+    [1640, 0.12],
+    [1690, 0.2],
+    [1765, 0.2],
+    // Second valley and climb.
+    [1815, 0.8],
+    [1865, 0.8],
+    [1915, -0.3],
+    [1970, -0.3],
+    [2015, 0.1],
+    [2060, 0.22],
+    [2250, 0.18],
+    // The deepest valley and the longest climb.
+    [2305, 0.85],
+    [2395, 0.85],
+    [2450, -0.32],
+    [2535, -0.32],
+    [2585, 0.05],
+    [2630, 0.2],
+    [2680, 0.6],
+    [2740, 0.6],
+    [2785, 0.2],
+    [3150, 0.22],
+    [3195, 0.7],
+    [3245, 0.7],
+    [3295, 0.12],
+    [3420, 0.2],
+    [3530, 0.18],
+  ],
+  bends: [
+    { at: 120, bend: -0.7, half: 65, gentle: true },
+    { at: 305, bend: 1, half: 14 },
+    { at: 440, bend: -0.85, half: 45, pace: 2.6 },
+    { at: 590, bend: 0.8, half: 14 },
+    { at: 910, bend: -0.9, half: 14 },
+    { at: 975, bend: 0.9, half: 14 },
+    { at: 1035, bend: -0.9, half: 14 },
+    { at: 1735, bend: 0.95, half: 14 },
+    { at: 1895, bend: -0.85, half: 60, pace: 3.1 },
+    { at: 2045, bend: 0.85, half: 14 },
+    { at: 2225, bend: -1, half: 14 },
+    { at: 2430, bend: 0.85, half: 48, pace: 2.9 },
+    { at: 2610, bend: -0.9, half: 14 },
+    { at: 2840, bend: 1, half: 12, pace: 0.8 },
+    { at: 2905, bend: -1.15, half: 12, pace: 0.8 },
+    { at: 3040, bend: 1, half: 17, bank: true },
+    { at: 3320, bend: -0.95, half: 14 },
+  ],
+  ramps: [
+    [195, -1],
+    [2130, 1],
+    [2965, -1],
+  ],
+  cpuRamps: [0, 1],
+  pit: { ramp: 195, length: 18 },
+  puddles: [
+    [945, 1],
+    [3100, -1],
+  ],
+  fork: 1420,
+  pipe: { start: 1200, end: 1380 },
+  bumps: { start: 2075, end: 2107 },
+  walls: [1000, 2175, 3130, 3380],
+  hayRows: [
+    [3425, -1],
+    [3455, 1],
+  ],
+  singles: [
+    [60, 3],
+    [160, 3],
+    [335, -3],
+    [560, 3],
+    [745, -3],
+    [870, 3],
+    [1060, -3],
+    [1700, 3],
+    [1780, -3],
+    [2020, 3],
+    [2070, -3],
+    [2255, 3],
+    [2640, -3],
+    [2800, 3],
+    [2872, -3],
+    [2940, 3],
+    [3180, -3],
+    [3345, 3],
+    [3500, -3],
+  ],
+  hay: "HAY",
+};
+
+export const courses = [hills, neon, gulch];
 const storageKey = "boxcart.course.v1";
 // The address wins over the saved choice. Scripts in Node use COURSE=neon.
 function chosen() {

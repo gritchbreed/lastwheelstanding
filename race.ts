@@ -44,6 +44,27 @@ function sample(values: number[], s: number) {
 export const grade = (s: number) => (s < top ? 0 : sample(grades, s));
 export const elevation = (s: number) =>
   s < top ? heights[0] : sample(heights, s);
+// Uphill sections steep enough to stop a kart which arrives without speed.
+export const climbs: { start: number; end: number }[] = [];
+for (let s = 0; s < length; s++) {
+  if (grade(s) > -0.15) continue;
+  const start = s;
+  let steepest = 0;
+  for (; s < length && grade(s) <= -0.15; s++)
+    steepest = Math.min(steepest, grade(s));
+  if (steepest < -0.2) climbs.push({ start, end: s });
+}
+export const climbAt = (s: number) =>
+  climbs.find((c) => s >= c.start && s < c.end);
+// How hard a kart struggles uphill, from 0 at speed to 1 at a crawl. Only for
+// show: the physics slows every kart in the same way.
+export const strain = (r: Race) =>
+  climbAt(r.s) && r.grounded && r.wheelCount && !r.result && !r.roll
+    ? Math.min(1, Math.max(0, (17 - r.v) / 8.5))
+    : 0;
+// Below this speed (m/s) a climb counts as stalled. The low-speed help then
+// carries most of the kart.
+export const stallSpeed = 10;
 export const ramps = course.ramps.map(([s]) => s);
 const lip = course.pit.ramp;
 export const pit = {
@@ -173,6 +194,14 @@ export const pace = (turn: number) => bendAt.get(turn)?.pace ?? 1;
 // distance behind.
 export const nextBend = (s: number, behind = (t: number) => reach(t)) =>
   turns.find((t) => !isGentle(t) && t > s - behind(t));
+// Shown before the start. Everything is worked out from the layout.
+export const facts = {
+  drop: elevation(startLine) - elevation(length),
+  tight: turns.filter((t) => !isGentle(t) && !isBank(t) && pace(t) <= 1).length,
+  climbs: climbs.length,
+  // The fork adds one on its left route.
+  jumps: ramps.length + 1,
+};
 // Half the length of a bend.
 export const reach = (turn: number) => bendAt.get(turn)!.half;
 // Direction of the outside: -1 is left.
@@ -282,6 +311,10 @@ export const standard = Object.freeze({
   spring: 100,
   damping: 100,
 });
+// How fast braking uses up the brakes, the same on every course. The standard
+// kart, slowing to 58 km/h at each tight bend of Scrap Hill, runs out of them
+// at about two thirds of the course.
+const brakeWear = 2.24;
 export type Spec = { -readonly [K in keyof typeof standard]: number };
 export function dynamics(p: Spec) {
   const massRatio = standard.mass / p.mass;
@@ -318,7 +351,7 @@ export function dynamics(p: Spec) {
     drag: 0.00265 * (p.drag / 100) * massRatio,
     // The gravity used here already includes the standard rolling resistance.
     rolling: 0.6 * (p.rolling / 100 - 1),
-    wear: course.brakeWear / massRatio / (p.brakeLife / 100),
+    wear: brakeWear / massRatio / (p.brakeLife / 100),
     spring: (p.spring / 100) * massRatio,
     damping: (p.damping / 100) * massRatio,
     edge: 6.65 + (standard.width - p.width) / 2,
@@ -383,6 +416,10 @@ export class Race {
       this.wheelPoints
     );
   }
+  // Where things first went wrong before the line, for the result screen.
+  brakesGoneAt: number | null = null;
+  wheelLostAt: number | null = null;
+  stalledAt: number | null = null;
   cheerAt = -10;
   cheerText = "";
   private cheer(label: string, points: number) {
@@ -439,6 +476,7 @@ export class Race {
   }
   // Full force unless less is needed (m/s²). Softer braking also wears less.
   private applyBrakes(dt: number, needed = Infinity) {
+    const before = this.brake;
     const force = () =>
       this.tuning.brake * (this.brake > 40 ? 19 : 13 + this.brake * 0.15);
     const share = Math.min(1, needed / force());
@@ -452,6 +490,7 @@ export class Race {
           Math.min(1, this.v / 2) *
           (1.8 + 0.0058 * this.v ** 2),
     );
+    if (before && !this.brake && !this.result) this.brakesGoneAt = this.s;
     this.v = Math.max(0, this.v - dt * share * force());
   }
   // Height of the frame once the kart has settled on what is left of it.
@@ -886,6 +925,7 @@ export class Race {
       w.attached = false;
       this.wheelCount--;
       this.lastWheelAt = this.time;
+      if (!this.result) this.wheelLostAt ??= this.s;
       this.pull = w.side;
       this.vx += w.side * 3;
       this.yawRate += w.side * 2.4;
@@ -1453,6 +1493,7 @@ export class Race {
     const previousS = this.s;
     this.s += this.v * dt;
     this.follow();
+    if (this.v < stallSpeed && climbAt(this.s)) this.stalledAt ??= this.s;
     if (this.s >= length) {
       this.time -= (this.s - length) / Math.max(0.001, this.v);
       this.s = length;

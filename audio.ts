@@ -1,4 +1,4 @@
-import type { Race } from "./race";
+import { strain, type Race } from "./race";
 
 // Placeholder sounds built from filtered noise and simple tones, so the
 // prototype needs no recordings. Replace them in the native version.
@@ -152,7 +152,8 @@ function cheerSound(big: boolean) {
   hiss(big ? 0.4 : 0.2, big ? 1.7 : 0.9, "bandpass", 750, 1250, 0.18, 0.7);
 }
 
-let lastCheer = -10;
+let lastCheer = -10,
+  nextCreak = 0;
 export function updateSound(race: Race, playing: boolean, braking: boolean) {
   if (!context) return;
   const t = context.currentTime;
@@ -179,6 +180,14 @@ export function updateSound(race: Race, playing: boolean, braking: boolean) {
   // Worn brakes sound harsher, giving an audible warning.
   set(squeal.gain.gain, rubbing ? (race.brake < 40 ? 0.9 : 0.35) : 0);
   set(squeal.filter.frequency, (race.brake < 40 ? 3000 : 2100) + speed * 500);
+  // The frame creaks on a climb, slower and deeper as the speed runs out.
+  const effort = moving ? strain(race) : 0;
+  if (effort > 0.1 && t >= nextCreak) {
+    nextCreak = t + 0.22 + effort * 0.3;
+    const pitch = 210 - effort * 90 + Math.random() * 30;
+    tone("sawtooth", 0.05 + effort * 0.06, 0.2, pitch, pitch * 1.35);
+    hiss(0.06 + effort * 0.08, 0.16, "bandpass", 700, 480, 0.03, 3);
+  }
   if (race.cheerAt !== lastCheer) {
     lastCheer = race.cheerAt;
     if (playing && lastCheer >= 0)

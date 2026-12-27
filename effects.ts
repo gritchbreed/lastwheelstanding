@@ -44,6 +44,7 @@ let cursor = 0,
   lastFlash = -10,
   streaks = 0,
   grit = 0,
+  dustDue = 0,
   lastBox = -10;
 
 // World-space shock rings and a short cloud of hot dust at the point of impact.
@@ -93,7 +94,7 @@ export function severity(r: Race) {
 }
 export function resetFx() {
   for (const f of fragments) f.life = 0;
-  shake = kick = streaks = grit = 0;
+  shake = kick = streaks = grit = dustDue = 0;
   lastFlash = -10;
   lastBox = -10;
   flash.className = "";
@@ -286,10 +287,38 @@ export function rush(r: Race, dt: number) {
       -r.v * 0.6,
     );
     f.size.setScalar(0.05 + Math.random() * (loose ? 0.16 : 0.08));
-    f.color.setHex(loose && course.theme !== "neon" ? 0xdca865 : 0x9b8d80);
+    f.color.setHex(
+      loose && course.theme !== "neon"
+        ? course.theme === "canyon"
+          ? 0xc4703f
+          : 0xdca865
+        : 0x9b8d80,
+    );
     f.life = 0.25 + Math.random() * 0.25;
     f.twist = 9;
     f.gravity = 12;
+  }
+}
+// Dust from the wheels of a kart losing its speed on a climb.
+export function labour(r: Race, effort: number, dt: number) {
+  dustDue += dt * effort * 70;
+  while (dustDue >= 1) {
+    dustDue--;
+    const f = next();
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const s = r.s - r.spec.wheelbase / 2;
+    const x = center(s, r.route) + r.x + (side * r.spec.track) / 2;
+    f.p.set(x, surface(s, x) + 0.15, -s);
+    f.v.set(
+      side * (0.4 + Math.random() * 1.8),
+      0.8 + Math.random() * 1.8,
+      1 + Math.random() * 2.5,
+    );
+    f.size.setScalar(0.1 + Math.random() * 0.2);
+    f.color.setHex(course.theme === "canyon" ? 0xe0a070 : 0xcbb79c);
+    f.life = 0.4 + Math.random() * 0.45;
+    f.twist = 4;
+    f.gravity = 1.5;
   }
 }
 export function updateFx(dt: number) {

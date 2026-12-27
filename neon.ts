@@ -184,7 +184,8 @@ export const caseSkin = solid(caseMap),
   foamSkin = solid(foamMap);
 
 export function neonCity(kit: Kit) {
-  const { cube, cone, ball, strip, prop, part, sign, finishes, rand } = kit;
+  const { cube, cone, ball, strip, prop, part, sign, finishes, rand, beside } =
+    kit;
   const variant = <G extends T.BufferGeometry>(g: G, m: T.Material) => {
     const copy = g.clone();
     finishes.set(copy, m);
@@ -248,13 +249,6 @@ export function neonCity(kit: Kit) {
     h = w,
   ) => prop(c, s, x, y, w, h, 1, halo);
 
-  // Distance from the road at which a block clears it over its whole depth.
-  function beside(s: number, side: number, w: number, d: number, gap: number) {
-    let x = 0;
-    for (let t = s - d / 2; t <= s + d / 2; t += 2)
-      x = Math.max(x, gap + w / 2 + side * (kit.line(t) - kit.line(s)));
-    return x * side;
-  }
   function tower(s: number, side: number, gap: number, size: number, low = 0) {
     const { h, shape } = towers[size];
     const w = 9 + rand() * 3,
