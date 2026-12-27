@@ -41,11 +41,15 @@ async function layout() {
     r.s = start;
     r.v = speed / 3.6;
     r.x = x;
-    let entries = 0;
+    let entries = 0, lock = 0, yaw = 0;
     r.splash = () => entries++;
-    while (r.s < end && !r.result && r.time < 10) r.step(1 / 120, 0, false);
+    while (r.s < end && !r.result && r.time < 10) {
+      r.step(1 / 120, 0, false);
+      lock = Math.max(lock, Math.sign(x) * r.steering);
+      yaw = Math.max(yaw, Math.sign(x) * r.skid);
+    }
     assert.ok(r.s >= end);
-    return { r, entries };
+    return { r, entries, lock, yaw };
   };
   const lip = course.pit.ramp;
   const lane = 3 * rampSide(lip);
@@ -70,8 +74,17 @@ async function layout() {
     const dry = runWater(pool.start - 1, pool.end + 0.2, -lane, 90);
     assert.deepEqual([wet.entries, dry.entries, wet.r.waterPoints], [1, 0, 0]);
     assert.ok(wet.r.v / dry.r.v > 0.9 && wet.r.v / dry.r.v < 0.95);
-    assert.ok(wet.r.tireGrip >= 0.55 && wet.r.tireGrip < 0.57);
-    for (let i = 0; i < 365; i++) wet.r.step(1 / 120, 0, true);
+    assert.ok(wet.lock > 0.95 && wet.yaw > 0.9 && wet.yaw < 1.1);
+    assert.ok(wet.r.vx * pool.side > 1);
+    assert.equal(dry.r.tireGrip, 1);
+    const counter = runWater(pool.start - 1, pool.end + 0.2, lane, 90);
+    for (let i = 0; i < 84; i++) {
+      wet.r.step(1 / 120, 0, false);
+      counter.r.step(1 / 120, -pool.side, false);
+    }
+    assert.ok((wet.r.x - counter.r.x) * pool.side > 0.2);
+    assert.ok(Math.abs(wet.r.tireGrip - 0.08) < 1e-6);
+    for (let i = 84; i < 365; i++) wet.r.step(1 / 120, 0, true);
     assert.equal(wet.r.tireGrip, 1);
   }
 

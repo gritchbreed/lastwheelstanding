@@ -606,7 +606,10 @@ export class Race {
   splash = (_deep: boolean) => {};
   private pitDone = false;
   private clearedLip = false;
+  private lastPuddle?: typeof pit;
   get tireGrip() {
+    // Hold very little lateral grip for 0.8 s after leaving the puddle.
+    if (this.lastPuddle) return 1 - 0.92 * Math.min(1, this.wet / 2.2);
     return 1 - this.wet * 0.15;
   }
   private crossWater(from: number, dt: number) {
@@ -637,6 +640,18 @@ export class Race {
       this.v *= (deep ? 0.7 : 0.925) ** (distance / (zone.end - zone.start));
       touching = true;
       this.wet = deep ? 2 : 3;
+      // Uneven drag yanks the wheel toward the water. Skimming the same
+      // rippled edge twice must not give a second kick.
+      if (deep) this.lastPuddle = undefined;
+      else if (this.lastPuddle !== zone) {
+        this.lastPuddle = zone;
+        if (this.wheelCount && !this.roof) {
+          const kick = zone.side * Math.min(1, this.v / 25);
+          this.steering = kick;
+          this.yawRate += 12 * kick;
+          this.vx += 1.6 * kick;
+        }
+      }
       if (!this.inWater) this.splash(deep);
       if (deep && !this.pitDone) {
         this.pitDone = true;
