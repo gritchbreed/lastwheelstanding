@@ -612,7 +612,30 @@ export class Race {
     if (this.lastPuddle) return 1 - 0.92 * Math.min(1, this.wet / 2.2);
     return 1 - this.wet * 0.15;
   }
-  private crossWater(from: number, dt: number) {
+  private puddleKick(lateralAcceleration: number) {
+    // Use the axle weight split for grounded tires. Cornering transfers
+    // weight to the outside tires (positive acceleration is a right turn).
+    let total = 0;
+    let difference = 0;
+    for (const w of this.wheels) {
+      if (!w.attached || w.gap > 0.003) continue;
+      const weight = w.front ? this.spec.front : 100 - this.spec.front;
+      total += weight;
+      difference += w.side * weight;
+    }
+    if (!total) return;
+    const transfer =
+      (2 * this.spec.height * lateralAcceleration) / (this.spec.track * 20);
+    const imbalance = difference / total - transfer;
+    // Ignore solver noise near 50:50. Reach full kick at a 70:30 split.
+    const strength = Math.min(1, (Math.abs(imbalance) - 0.02) / 0.38);
+    if (strength <= 0) return;
+    const kick = Math.sign(imbalance) * strength * Math.min(1, this.v / 25);
+    this.steering = kick;
+    this.yawRate += 12 * kick;
+    this.vx += 2.2 * kick;
+  }
+  private crossWater(from: number, dt: number, lateralAcceleration: number) {
     this.wet = Math.max(0, this.wet - dt);
     if (from < pit.start && this.s >= pit.start)
       this.clearedLip = !this.grounded && this.launched && this.y > 0;
@@ -640,17 +663,11 @@ export class Race {
       this.v *= (deep ? 0.7 : 0.925) ** (distance / (zone.end - zone.start));
       touching = true;
       this.wet = deep ? 2 : 3;
-      // Uneven drag yanks the wheel toward the water. Skimming the same
-      // rippled edge twice must not give a second kick.
+      // Skimming the same rippled edge twice must not give a second kick.
       if (deep) this.lastPuddle = undefined;
       else if (this.lastPuddle !== zone) {
         this.lastPuddle = zone;
-        if (this.wheelCount && !this.roof) {
-          const kick = zone.side * Math.min(1, this.v / 25);
-          this.steering = kick;
-          this.yawRate += 12 * kick;
-          this.vx += 1.6 * kick;
-        }
+        if (!this.roof) this.puddleKick(lateralAcceleration);
       }
       if (!this.inWater) this.splash(deep);
       if (deep && !this.pitDone) {
@@ -1543,7 +1560,7 @@ export class Race {
     }
     if (this.falling) this.drop(dt);
     else this.vertical(dt);
-    this.crossWater(previousS, dt);
+    this.crossWater(previousS, dt, lateralAcceleration);
     if (this.gameOver || this.falling) return;
     if (piped && this.circle(dt, hold)) return;
     const edge = pipeHalf(this.s, this.tuning.edge) + this.widening;
