@@ -42,10 +42,14 @@ async function layout() {
     r.v = speed / 3.6;
     r.x = x;
     let entries = 0,
+      entryVx = 0,
       lock = 0,
       yaw = 0;
-    const direction = -Math.sign(steer);
-    r.splash = () => entries++;
+    const direction = Math.sign(steer);
+    r.splash = () => {
+      entries++;
+      entryVx = r.vx;
+    };
     while (r.s < end && !r.result && r.time < 10) {
       r.step(1 / 120, entries ? 0 : steer, false);
       if (entries === 1) {
@@ -54,7 +58,7 @@ async function layout() {
       }
     }
     assert.ok(r.s >= end);
-    return { r, entries, lock, yaw };
+    return { r, entries, entryVx, lock, yaw };
   };
   const lip = course.pit.ramp;
   const lane = 3 * rampSide(lip);
@@ -87,15 +91,16 @@ async function layout() {
     for (const steer of [-1, 1]) {
       const spin = turn(steer);
       assert.ok(spin.lock > 0.95 && spin.yaw > 0.9 && spin.yaw < 1.1);
-      assert.ok(spin.r.vx * steer < -1);
+      assert.ok(spin.entryVx * steer < -1);
+      assert.ok(spin.r.vx * steer < 0);
       const mild = turn(steer * 0.15);
       assert.ok(mild.yaw > 0 && mild.yaw < spin.yaw);
       const counter = turn(steer);
       for (let i = 0; i < 84; i++) {
         spin.r.step(1 / 120, 0, false);
-        counter.r.step(1 / 120, steer, false);
+        counter.r.step(1 / 120, -steer, false);
       }
-      assert.ok((counter.r.x - spin.r.x) * steer > 0.2);
+      assert.ok((spin.r.x - counter.r.x) * steer > 0.2);
     }
     for (let i = 0; i < 84; i++) wet.r.step(1 / 120, 0, false);
     assert.ok(Math.abs(wet.r.tireGrip - 0.08) < 1e-6);

@@ -630,9 +630,10 @@ export class Race {
     // Ignore solver noise near 50:50. Reach full kick at a 70:30 split.
     const strength = Math.min(1, (Math.abs(imbalance) - 0.02) / 0.38);
     if (strength <= 0) return;
+    // The rear slides toward the loaded side, turning the nose away from it.
     const kick = Math.sign(imbalance) * strength * Math.min(1, this.v / 25);
-    this.steering = kick;
-    this.yawRate += 12 * kick;
+    this.steering = -kick;
+    this.yawRate -= 12 * kick;
     this.vx += 2.2 * kick;
   }
   private crossWater(from: number, dt: number, lateralAcceleration: number) {
